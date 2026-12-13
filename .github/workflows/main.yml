@@ -47,7 +47,7 @@ jobs:
         run: uv run python -m pytest tests
 
       - name: Check typing
-        run: uv run ty check
+        run: uv run ty check src tests
 
 
 

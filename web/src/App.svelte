@@ -7,6 +7,7 @@
   import MeshWorker from './lib/mesher.worker?worker&inline';
   import { AXES, type Box, type Model, MODELS, type Op, python } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
+  import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
 
   let canvas = $state<HTMLCanvasElement>();
@@ -73,9 +74,7 @@
         w.postMessage(grid, [grid.values.buffer]);
       });
       if (!stats.triangles) throw new Error('nothing is left of the shape');
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([file], { type: 'model/stl' })), download: 'benchy.stl' });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      await save('benchy.stl', new Blob([file], { type: 'model/stl' }));
       note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${stats.triangles.toLocaleString('en')} triangles`;
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : e}`; }
     busy = 0;
