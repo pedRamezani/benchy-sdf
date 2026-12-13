@@ -84,7 +84,7 @@ export const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.), 0, 1); }`;
 
 export const VIEW = `
-uniform vec3 eye, center; uniform mat3 cam; uniform vec2 res; uniform float radius, slice; uniform int axis; uniform bool distorted;
+uniform vec3 eye, center; uniform mat3 cam; uniform vec3 res; uniform float radius, slice; uniform int axis; uniform bool distorted;
 out vec4 frag;
 
 vec3 grad(vec3 p, float e) {
@@ -99,7 +99,7 @@ vec3 contours(float d, float w) {
   return mix(c, vec3(.78, .96, .33), 1. - smoothstep(w * .6, w * 1.6, abs(d)));
 }
 void main() {
-  vec2 uv = (gl_FragCoord.xy * 2. - res) / min(res.x, res.y); vec3 rd = normalize(cam * vec3(uv * .35, -1.));
+  vec2 uv = (gl_FragCoord.xy * 2. - vec2(res.x, res.y + res.z)) / min(res.x, res.y - res.z); vec3 rd = normalize(cam * vec3(uv * .35, -1.));
   vec4 col = vec4(0);
   vec3 oc = eye - center; float b = dot(oc, rd), disc = b * b - dot(oc, oc) + radius * radius;
   float t0 = 0., t1 = -1.; if (disc > 0.) { t0 = max(0., -b - sqrt(disc)); t1 = -b + sqrt(disc); }
@@ -110,7 +110,7 @@ void main() {
     float d = map(eye + rd * t); if (d < t * 2e-5 + 1e-4) { hit = true; break; } t += max(d * .8, t * 2e-5);
   }
   if (hit) {
-    vec3 p = eye + rd * t, n = normalize(grad(p, max(.04, t * .0003)));
+    vec3 p = eye + rd * t, n = normalize(grad(p, max(.07, t * .0003)));
     float ao = 0., s = 1.; for (int i = 1; i <= 4; i++) { float h = .6 * float(i); ao += (h - map(p + n * h)) * s; s *= .6; } ao = clamp(1. - .35 * ao, .25, 1.);
     vec3 L = normalize(cam * vec3(-.5, .8, .7)); float dif = max(dot(n, L), 0.), sky = .5 + .5 * n.z;
     vec3 c = mix(vec3(.46, .55, .62), vec3(.86, .91, .93), smoothstep(-.6, .6, (p.z - center.z) / radius)) * (dif * .85 + sky * .28 * ao + .12 * ao) + pow(max(dot(n, normalize(L - rd)), 0.), 40.) * .12;
@@ -119,7 +119,7 @@ void main() {
   if (axis >= 0 && tp > 0.) {
     vec3 pp = eye + rd * tp; float raw = map(pp), d = raw;
     if (distorted && abs(raw) < 9.) d /= clamp(length(grad(pp, .25)), .2, 1.);
-    if (d < 9. && length(pp - center) < radius + 9.) { float a = raw < 0. ? 1. : .6; col = mix(col, vec4(contours(d, tp * .7 / min(res.x, res.y)), 1), a); }
+    if (d < 9. && length(pp - center) < radius + 9.) { float a = raw < 0. ? 1. : .6; col = mix(col, vec4(contours(d, tp * .7 / min(res.x, res.y - res.z)), 1), a); }
   }
   frag = col;
 }`;

@@ -8,7 +8,7 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - Values from the URL end up in printed Python. `decode()` in `share.ts` must keep clamping numbers and checking choices against `OPS`.
 
 - The models share one brick atlas; `Renderer.use()` swaps only the coarse grid and the brick index.
-- Draft resolution adapts to the frame rate in `Viewport.svelte`. Keep that in mind before adding cost to `map()`: phones run this too.
+- `Viewport.svelte` picks the resolution from the time the GPU took for the last picture. Keep that in mind before adding cost to `map()`: phones run this too.
 
 ## Tests
 
@@ -19,4 +19,4 @@ Svelte 5 with runes and Vite, no SvelteKit.
 
 Colours, fonts and spacing come from `src/tokens.css` (Hallmark theme "Vantage"). Lime is only for the primary action, the operation being edited and what the tool found (the surface line of a slice, export results). Frames show only their corners (`.ticks`). The mono face is only for code; numbers are tabular Geologica.
 
-On narrow screens the preview is sticky, so the boat stays visible while its operations are edited.
+On an upright screen (`phone` in `App.svelte`) the preview fills the screen and the operations are a sheet with three stops. `covered` tells the renderer how much of the bottom is hidden, so the boat stays centred in the rest.

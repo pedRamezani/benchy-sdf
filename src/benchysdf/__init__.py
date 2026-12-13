@@ -26,7 +26,6 @@ from benchysdf.shapes import box, cylinder, sphere, torus
 
 __all__ = [
     "SDF",
-    "VARIANTS",
     "BakedSDF",
     "Field",
     "MeshSDF",
@@ -42,26 +41,20 @@ __all__ = [
 _DATA = _FilePath(__file__).resolve().parent / "data"
 
 
-VARIANTS = ("original", "no_text", "filled")
-
-
-def benchy(variant: str = "original") -> MeshSDF:
+def benchy(*, text: bool = True, filled: bool = False) -> MeshSDF:
     """The exact 3DBenchy SDF, from the CAD solid tessellated to 5 microns.
 
-    variant:
-        "original": the model as published.
-        "no_text": without the "#3DBenchy" plate on the stern, the print under the hull and the
-            tiny print in the cabin.
-        "filled": no hollow parts. Cabin, cargo box, chimney, rod holder, hawseholes and stern bore
+    Args:
+        text: keep the lettering: the "#3DBenchy" plate on the stern, the print under the hull and
+            the tiny print in the cabin. Without it those places are smooth.
+        filled: no hollow parts. Cabin, cargo box, chimney, rod holder, hawseholes and stern bore
             are solid.
     """
-    if variant not in VARIANTS:
-        raise ValueError(f"unknown variant {variant!r}; choose from {', '.join(VARIANTS)}")
-    name = "benchy_mesh.npz" if variant == "original" else f"benchy_mesh_{variant}.npz"
+    name = "benchy_mesh" + ("" if text else "_plain") + ("_filled" if filled else "") + ".npz"
     with np.load(_DATA / name) as z:
         return MeshSDF(z["V"], z["F"], robust=False)
 
 
-def benchy_baked(variant: str = "original") -> BakedSDF:
-    """The fast approximate 3DBenchy SDF. Variants are baked on the spot, which takes a few seconds."""
-    return BakedSDF.load(_DATA / "benchy_baked.npz") if variant == "original" else benchy(variant).bake()
+def benchy_baked(*, text: bool = True, filled: bool = False) -> BakedSDF:
+    """The fast approximate 3DBenchy SDF, with the same options as benchy(). Takes a few seconds to prepare."""
+    return benchy(text=text, filled=filled).bake()

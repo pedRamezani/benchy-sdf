@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { approximate, type Box, boxes, create, GROUPS, isNumber, lines, MAX_OPS, type Model, type Op, OPS, start } from '../lib/ops';
+  import { approximate, type Box, boxes, create, GROUPS, isNumber, lines, MAX_OPS, type Model, MODELS, modelWith, type Op, OPS, start } from '../lib/ops';
+  import { tick } from 'svelte';
   import Control from './Control.svelte';
   import Icon from './Icon.svelte';
 
-  let { ops, base, model, remember }: { ops: Op[]; base: Box; model: Model; remember: () => void } = $props();
+  let { ops, base, model = $bindable(), remember }: { ops: Op[]; base: Box; model: Model; remember: () => void } = $props();
 
   let open = $state<Op | undefined>();
   let adding = $state(false);
@@ -11,11 +12,16 @@
   const before = $derived(boxes(base, ops));
   const rough = $derived(approximate(ops));
 
-  function add(id: string) {
+  let list = $state<HTMLElement>();
+  async function add(id: string) {
     remember();
     ops.push(create(id));
     open = ops.at(-1);
     adding = false;
+    // Bring its controls into view. Not scrollIntoView(): that would also move the page around the panel.
+    await tick();
+    const panel = list?.closest('.scroll'), item = list?.lastElementChild;
+    if (panel && item) panel.scrollTop += item.getBoundingClientRect().top - panel.getBoundingClientRect().top;
   }
   function set(op: Op, key: string, v: number | string) {
     // Choosing what the other choice already holds swaps the two.
@@ -31,7 +37,11 @@
   <code class="line dim">from benchysdf import benchy</code>
   <code class="line dim">shape = (</code>
   <code class="line indent">{start(model)}</code>
-  <ol>
+  <div class="options">
+    <label><input type="checkbox" name="text" checked={MODELS[model].text} onchange={(e) => { remember(); model = modelWith(e.currentTarget.checked, MODELS[model].filled); }} />Lettering</label>
+    <label><input type="checkbox" name="filled" checked={MODELS[model].filled} onchange={(e) => { remember(); model = modelWith(MODELS[model].text, e.currentTarget.checked); }} />Filled solid</label>
+  </div>
+  <ol bind:this={list}>
     {#each ops as op, i (op)}
       {@const def = OPS[op.id]}
       <li class:off={!op.on} class:open={open === op}>
@@ -85,6 +95,9 @@
   .line { display: block; padding: var(--space-2xs) var(--space-md); color: var(--color-ink); }
   .dim { color: var(--color-muted); }
   .indent { padding-left: calc(var(--space-md) + var(--space-lg)); }
+  .options { display: flex; gap: var(--space-lg); padding: 0 var(--space-md) var(--space-2xs) calc(var(--space-md) + var(--space-lg)); font-size: var(--text-sm); color: var(--color-ink-2); }
+  .options label { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 36px; cursor: pointer; }
+  .options input { width: 18px; height: 18px; margin: 0; }
   ol > li { border-block: 1px solid transparent; }
   ol > li.open { border-color: var(--color-rule); background: var(--color-paper); }
   li.open .code { color: var(--color-accent); }
@@ -106,5 +119,5 @@
   .menu button { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--space-xs); align-items: baseline; width: 100%; min-height: 36px; padding: var(--space-2xs) var(--space-md) var(--space-2xs) calc(var(--space-md) + var(--space-lg)); border: 0; background: none; color: var(--color-ink-2); font-size: var(--text-sm); text-align: left; cursor: pointer; }
   .menu button:hover { background: var(--color-paper-3); color: var(--color-ink); }
   .menu small { font-size: var(--text-xs); color: var(--color-muted); line-height: 1.35; }
-  @media (pointer: coarse) { .icon { width: 40px; min-height: 44px; } .code, .menu button { min-height: 44px; } }
+  @media (pointer: coarse) { .icon { width: 40px; min-height: 44px; } .code, .menu button, .options label { min-height: 44px; } }
 </style>

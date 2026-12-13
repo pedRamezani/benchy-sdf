@@ -3,40 +3,46 @@
   import type { Model, Op } from '../lib/ops';
   import type { Camera, Renderer, Slice } from '../lib/renderer';
 
-  let { renderer, model, ops, slice, canvas = $bindable() }: { renderer?: Renderer; model: Model; ops: Op[]; slice: Slice; canvas?: HTMLCanvasElement } = $props();
+  let { renderer, model, ops, slice, covered, onfail, canvas = $bindable() }: { renderer?: Renderer; model: Model; ops: Op[]; slice: Slice; covered: number; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
 
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
-  let frame = 0, settle: ReturnType<typeof setTimeout>, pinch = 0;
+  let settle: ReturnType<typeof setTimeout>, pinch = 0;
   const pointers = new Map<number, [number, number]>();
 
-  // Draft resolution while something moves, full resolution once it rests. The draft gets coarser on
-  // hardware that cannot keep up, so that a phone stays responsive with a long list of operations.
-  let draft = 0.55, last = 0;
-  function pace(now: number) {
-    const took = now - last;
-    last = now;
-    if (took > 250) return; // a pause, or the first frame after one
-    if (took > 45) draft = Math.max(0.2, draft * 0.85); else if (took < 24) draft = Math.min(0.55, draft * 1.04);
+  // A coarse draft while something moves, the best affordable picture once it rests. Both follow from how
+  // long the GPU really took per pixel, so a phone stays responsive with a long list of operations.
+  let cost = 300, wanted: 'draft' | 'final' | undefined, running = false;
+  const within = (ms: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.sqrt(ms / cost)));
+  async function run() {
+    if (running) return;
+    running = true;
+    try {
+      while (wanted && renderer) {
+        const q = wanted === 'draft' ? within(14, 0.18, 0.75) : within(300, 0.35, 1);
+        wanted = undefined;
+        await new Promise(requestAnimationFrame);
+        renderer.use(model);
+        const compiled = renderer.draw(ops, cam, slice, q, covered), ms = await renderer.finished();
+        if (!compiled) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
+      }
+    } catch (e) { onfail(e); }
+    running = false;
   }
   function redraw() {
-    const draw = (q: number) => { cancelAnimationFrame(frame); frame = requestAnimationFrame((now) => {
-      if (q < 1) pace(now);
-      renderer?.use(model);
-      renderer?.draw(ops, cam, slice, q);
-    }); };
-    draw(draft);
+    wanted = 'draft';
+    run();
     clearTimeout(settle);
-    settle = setTimeout(() => draw(Math.min(1, draft * 2.5)), 160);
+    settle = setTimeout(() => { wanted = 'final'; run(); }, 160);
   }
   $effect(() => {
     if (!renderer) return;
-    void JSON.stringify([model, ops, cam, slice]);
+    void JSON.stringify([model, ops, cam, slice, covered]);
     redraw();
   });
   onMount(() => {
     const watch = new ResizeObserver(() => renderer && redraw());
     watch.observe(canvas!);
-    return () => { watch.disconnect(); cancelAnimationFrame(frame); clearTimeout(settle); };
+    return () => { watch.disconnect(); wanted = undefined; clearTimeout(settle); };
   });
 
   const zoom = (k: number) => (cam.zoom = Math.min(4, Math.max(0.2, cam.zoom * k)));

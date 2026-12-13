@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { mesh, stl } from '../src/lib/mesher';
-import { approximate, boxes, create, lines, MAX_OPS, type Op, OPS, python } from '../src/lib/ops';
+import { approximate, boxes, create, lines, MAX_OPS, modelWith, type Op, OPS, python } from '../src/lib/ops';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
 import fixtures from './fixtures.json';
 
@@ -25,7 +25,9 @@ test.each(fixtures)('bounding box contains the shape: $name', ({ ops, surface })
 });
 
 test('the printed program starts from the chosen model', () => {
-  expect(python(base, [], 'filled')).toContain('\n    benchy("filled")\n)');
+  expect(python(base, [], 'filled')).toContain('\n    benchy(filled=True)\n)');
+  expect(python(base, [], 'filled_no_text')).toContain('benchy(text=False, filled=True)');
+  expect(modelWith(false, true)).toBe('filled_no_text');
 });
 
 test('switched-off operations are commented out and change nothing', () => {

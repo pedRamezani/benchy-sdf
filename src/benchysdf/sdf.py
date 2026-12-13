@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes as C
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
@@ -13,6 +14,9 @@ from benchysdf._native import core, i64, ptr
 from benchysdf.path import Path as Curve
 
 AXES = {"x": 0, "y": 1, "z": 2}
+Axis = Literal["x", "y", "z"]
+Side = Literal["above", "below"]
+Ease = Literal["linear", "smooth"] | Callable[[np.ndarray], np.ndarray]
 EASE: dict[str, Callable] = {"linear": lambda t: t, "smooth": lambda t: t * t * (3 - 2 * t)}
 
 
@@ -168,7 +172,7 @@ class SDF:
         lo, hi = np.minimum(self.bounds[0], other.bounds[0]), np.maximum(self.bounds[1], other.bounds[1])
         return Field(f, [lo, hi], shrunk=self.shrunk or other.shrunk)
 
-    def cut(self, axis="z", at=0.0, keep="above") -> Field:
+    def cut(self, axis: Axis = "z", at=0.0, keep: Side = "above") -> Field:
         """Slice along a plane and keep one side."""
         a, s = AXES[axis], _side(keep)
         b = self.bounds.copy()
@@ -180,7 +184,7 @@ class SDF:
         lo, hi = np.minimum(self.bounds[0], other.bounds[0]), np.maximum(self.bounds[1], other.bounds[1])
         return Field(lambda p: (1 - t) * self(p) + t * other(p), [lo, hi], shrunk=self.shrunk or other.shrunk)
 
-    def transition(self, other: SDF, axis="z", span=None, ease="smooth") -> Field:
+    def transition(self, other: SDF, axis: Axis = "z", span=None, ease: Ease = "smooth") -> Field:
         """Change from this shape into the other along an axis, between the two `span` positions."""
         a, e = AXES[axis], _ease(ease)
         bounds = np.array([np.minimum(self.bounds[0], other.bounds[0]), np.maximum(self.bounds[1], other.bounds[1])])
@@ -206,7 +210,7 @@ class SDF:
         c = self.bounds.mean(0) if center is None else np.asarray(center, float)
         return Field(lambda p: self(p - np.clip(p - c, -h, h)), self.bounds + [-h, h], shrunk=self.shrunk)
 
-    def symmetrize(self, axis="x", at=0.0, keep="above") -> Field:
+    def symmetrize(self, axis: Axis = "x", at=0.0, keep: Side = "above") -> Field:
         """Discard one side of a plane and mirror the other onto it."""
         a, s = AXES[axis], _side(keep)
         b = self.bounds.copy()
@@ -292,7 +296,7 @@ class SDF:
     def stretch(self, x=1.0, y=1.0, z=1.0) -> MeshSDF:
         return self.affine(np.diag([x, y, z]))
 
-    def mirror(self, axis="x") -> MeshSDF:
+    def mirror(self, axis: Axis = "x") -> MeshSDF:
         M = np.eye(3)
         M[AXES[axis], AXES[axis]] = -1
         return self.affine(M)
@@ -327,7 +331,7 @@ class SDF:
 
         return m.deform(f, max_edge)
 
-    def bend_linear(self, x=0.0, y=0.0, span=None, ease="smooth", max_edge=1.0) -> MeshSDF:
+    def bend_linear(self, x=0.0, y=0.0, span=None, ease: Ease = "smooth", max_edge=1.0) -> MeshSDF:
         """Lean over: shift sideways by (x, y) mm from the bottom to the top of the z `span`."""
         m, e = self.to_mesh(), _ease(ease)
         lo, hi = m.bounds[:, 2] if span is None else span
@@ -338,7 +342,7 @@ class SDF:
 
         return m.deform(f, max_edge)
 
-    def bend_radial(self, dz, r0=0.0, r1=30.0, ease="smooth", max_edge=1.0) -> MeshSDF:
+    def bend_radial(self, dz, r0=0.0, r1=30.0, ease: Ease = "smooth", max_edge=1.0) -> MeshSDF:
         """Lift by dz mm with distance from the z axis, starting at r0 and complete at r1."""
         e = _ease(ease)
 
@@ -361,7 +365,7 @@ class SDF:
 
         return m.deform(f, max_edge)
 
-    def wave(self, along="x", toward="z", amplitude=2.0, wavelength=20.0, phase=0.0) -> MeshSDF:
+    def wave(self, along: Axis = "x", toward: Axis = "z", amplitude=2.0, wavelength=20.0, phase=0.0) -> MeshSDF:
         """Make the whole shape wavy: shift it `toward` one axis by a sine that runs `along` another.
 
         phase is in degrees. Cross-sections keep their shape and the volume does not change.

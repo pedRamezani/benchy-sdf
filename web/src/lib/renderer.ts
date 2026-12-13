@@ -24,8 +24,18 @@ export class Renderer {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     const { B, count, dim: [x, y, z] } = data, M = B + 1, per = Math.ceil(Math.cbrt(count));
     this.texture(0, gl.R16F, per * M, per * M, per * M, gl.LINEAR);
-    for (let i = 0; i < count; i++)
-      gl.texSubImage3D(gl.TEXTURE_3D, 0, (i % per) * M, (Math.floor(i / per) % per) * M, Math.floor(i / (per * per)) * M, M, M, M, gl.RED, gl.HALF_FLOAT, data.bricks, i * M ** 3);
+    // One upload per layer of bricks: tens of thousands of small ones can stall a phone.
+    const row = per * M, layer = new Uint16Array(row * row * M);
+    for (let l = 0; l * per * per < count; l++) {
+      for (let i = l * per * per, end = Math.min(count, i + per * per), n = 0; i < end; i++, n++) {
+        const to = Math.floor(n / per) * M * row + (n % per) * M;
+        for (let a = 0; a < M; a++) for (let b = 0; b < M; b++) {
+          const from = ((i * M + a) * M + b) * M;
+          layer.set(data.bricks.subarray(from, from + M), a * row * row + b * row + to);
+        }
+      }
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, l * M, row, row, M, gl.RED, gl.HALF_FLOAT, layer);
+    }
     this.texture(1, gl.R16F, 2 * z + 1, 2 * y + 1, 2 * x + 1, gl.LINEAR);
     this.texture(2, gl.R32I, z, y, x, gl.NEAREST);
     gl.activeTexture(gl.TEXTURE5);
@@ -33,6 +43,8 @@ export class Renderer {
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, NODES, MAX_OPS * 3);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     this.use('original');
+    const error = gl.getError();
+    if (error || gl.isContextLost()) throw new Error(`the GPU did not accept the distance field (${error || 'context lost'})`);
   }
 
   /** Switch to another variant of the boat. All share one brick atlas, so only the two small grids change. */
@@ -89,10 +101,28 @@ export class Renderer {
     return { id, at };
   }
 
-  draw(ops: Op[], cam: Camera, slice: Slice, quality: number) {
+  /** What to mention when something goes wrong on a device we cannot see. */
+  get device(): string {
+    const gl = this.gl, info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  }
+
+  /** Milliseconds until the GPU has finished everything asked of it so far. */
+  async finished(): Promise<number> {
+    const gl = this.gl, from = performance.now(), sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    if (!sync) return 0;
+    while (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost() && performance.now() - from < 5000) await new Promise((r) => setTimeout(r, 1));
+    gl.deleteSync(sync);
+    return performance.now() - from;
+  }
+
+  /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left. Returns whether a shader was compiled. */
+  draw(ops: Op[], cam: Camera, slice: Slice, quality: number, covered = 0): boolean {
     const { gl, canvas } = this;
     const key = ops.map((o) => `${o.id}${+o.on}`).join();
-    if (!this.view || key !== this.key) { this.view = this.compile(field(ops) + VIEW, this.view); this.key = key; }
+    const fresh = !this.view || key !== this.key;
+    if (!this.view || fresh) { this.view = this.compile(field(ops) + VIEW, this.view); this.key = key; }
     const s = Math.min(devicePixelRatio, 2) * quality;
     const w = Math.max(1, Math.round(canvas.clientWidth * s)), h = Math.max(1, Math.round(canvas.clientHeight * s));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -107,10 +137,11 @@ export class Renderer {
     this.feed(at, ops);
     gl.uniform3fv(at.center, center); gl.uniform1f(at.radius, radius);
     gl.uniform3fv(at.eye, f.map((x, i) => x * dist + center[i])); gl.uniformMatrix3fv(at.cam, false, [...r, ...u, ...f]);
-    gl.uniform2f(at.res, w, h);
+    gl.uniform3f(at.res, w, h, covered * s);
     gl.uniform1i(at.axis, slice.on ? slice.axis : -1); gl.uniform1f(at.slice, slice.at);
     gl.uniform1i(at.distorted, +ops.some((o) => o.on && OPS[o.id].distorts));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return fresh;
   }
 
   private target(ops: Op[], w: number, h: number): { p: Program; done: () => void } {

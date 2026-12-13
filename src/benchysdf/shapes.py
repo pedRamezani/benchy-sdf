@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from benchysdf.sdf import AXES, Field
+from benchysdf.sdf import AXES, Axis, Field
 
 
 def _exact(fn, bounds) -> Field:
@@ -41,7 +41,7 @@ def box(lo, hi) -> Field:
     return _exact(f, [lo, hi])
 
 
-def cylinder(center=(0, 0, 0), radius=1.0, height=2.0, axis="z") -> Field:
+def cylinder(center=(0, 0, 0), radius=1.0, height=2.0, axis: Axis = "z") -> Field:
     def f(p):
         r, h = _local(p, center, axis)
         q = np.c_[r - radius, np.abs(h) - height / 2]
@@ -50,7 +50,7 @@ def cylinder(center=(0, 0, 0), radius=1.0, height=2.0, axis="z") -> Field:
     return _exact(f, _round_bounds(center, axis, radius, height / 2))
 
 
-def torus(center=(0, 0, 0), radius=5.0, tube=1.0, axis="z") -> Field:
+def torus(center=(0, 0, 0), radius=5.0, tube=1.0, axis: Axis = "z") -> Field:
     def f(p):
         r, h = _local(p, center, axis)
         return np.hypot(r - radius, h) - tube

@@ -78,17 +78,16 @@ def fuse(a, b):
     return single(BRepAlgoAPI_Fuse(a, b).Shape())
 
 
-def no_text(shape):
-    faces = [TopoDS.Face(f) for f in explore(shape, TopAbs_FACE)]
-    doomed = []
+def lettering(faces):
+    found = []
     for i, f in enumerate(faces):
         lo, hi = bounds(f)
         if i != HULL_BOTTOM and any(
             (lo >= np.array(a) - 1e-3).all() and (hi <= np.array(b) + 1e-3).all()
             for a, b in (HULL_TEXT, STERN_TEXT, CABIN_TEXT)
         ):
-            doomed.append(f)
-    return remove(shape, doomed)
+            found.append(f)
+    return found
 
 
 def bore_plug(face):
@@ -155,9 +154,14 @@ def cabin_block(faces):
     return fillet.Shape()
 
 
-def filled(shape):
+def make(shape, text: bool, filled: bool):
+    """The boat as benchy(text=..., filled=...) returns it."""
     faces = [TopoDS.Face(f) for f in explore(shape, TopAbs_FACE)]
-    out = remove(shape, [faces[i] for i in CHIMNEY + CARGO_BOX + ROD_HOLDER])
-    for part in [cabin_block(faces), *(bore_plug(faces[i]) for i in BORES)]:
-        out = fuse(out, part)
+    unwanted = [] if text else lettering(faces)
+    if filled:
+        unwanted += [faces[i] for i in CHIMNEY + CARGO_BOX + ROD_HOLDER]
+    out = remove(shape, unwanted) if unwanted else shape
+    if filled:
+        for part in [cabin_block(faces), *(bore_plug(faces[i]) for i in BORES)]:
+            out = fuse(out, part)
     return out

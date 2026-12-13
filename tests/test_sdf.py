@@ -127,21 +127,22 @@ def test_sweep_of_a_sphere_is_a_capsule():
 
 
 def test_variants(b):
-    plain, solid = benchy("no_text"), benchy("filled")
+    plain, solid, both = benchy(text=False), benchy(filled=True), benchy(text=False, filled=True)
     assert_true_sdf(plain, 1000)
     assert_true_sdf(solid, 1000)
+    assert_true_sdf(both, 1000)
     # The print under the hull is recessed to z = 0.3; without text that is solid plastic.
     letters = on_surface(b, 400000)
     letters = letters[np.abs(letters[:, 2] - 0.3) < 1e-6]
     assert len(letters) > 100
     assert (plain(letters) < -0.05).all()
+    assert (both(letters) < -0.05).all()
     # Cabin, cargo box and chimney are air in the original and deep inside the filled one.
     voids = np.array([[2, 0, 25], [-12, 0, 12], [-4, 0, 42]], float)
     assert (b(voids) > 1).all()
     assert (plain(voids) > 1).all()
     assert (solid(voids) < -1).all()
-    with pytest.raises(ValueError, match="unknown variant"):
-        benchy("tugboat")
+    assert (both(voids) < -1).all()
 
 
 def test_twist_preserves_volume(b):

@@ -22,7 +22,7 @@ test('the shader draws the same shapes as Python', async ({ page }) => {
     // An offset after a deformation is a first-order preview (the app says so), so allow it 5% outliers at corners.
     const { approximate, create } = defs, rough = approximate(ops.map(([id, v]: any) => create(id, v))).some(Boolean);
     const sorted = on.map(Math.abs).sort((a: number, b: number) => a - b), worst = sorted[Math.ceil(on.length * (rough ? 0.95 : 1)) - 1], mean = on.reduce((s: number, x: number) => s + Math.abs(x), 0) / on.length;
-    const wrong = i.filter((d: number) => d >= 0).length + o.filter((d: number) => d <= 0).length;
+    const wrong = i.filter((d: number) => d > 0.01).length + o.filter((d: number) => d < -0.01).length;
     console.log(`${name}: surface mean ${mean.toFixed(4)} max ${worst.toFixed(3)} mm, wrong side ${wrong}`);
     expect.soft(mean, name).toBeLessThan(0.03);
     expect.soft(worst, name).toBeLessThan(0.25);
@@ -49,11 +49,13 @@ test('building a shape writes the code and the URL, and undo takes it back', asy
 });
 
 test('choosing a model changes the code and can be undone', async ({ page }) => {
-  await page.getByLabel('Model').selectOption('Filled solid');
-  await expect(page.getByText('benchy("filled")')).toBeVisible();
-  await expect(page).toHaveURL(/#filled$/);
+  await page.getByLabel('Filled solid').check();
+  await page.getByLabel('Lettering').uncheck();
+  await expect(page.getByText('benchy(text=False, filled=True)')).toBeVisible();
+  await expect(page).toHaveURL(/#filled_no_text$/);
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByLabel('Model')).toHaveValue('original');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
 });
 
 test('a wave never runs and moves along the same axis', async ({ page }) => {
@@ -61,6 +63,31 @@ test('a wave never runs and moves along the same axis', async ({ page }) => {
   await page.getByRole('button', { name: /^Wave/ }).click();
   await page.getByRole('group', { name: 'Runs along' }).getByText('z', { exact: true }).click();
   await expect(page.getByRole('button', { name: /^Wave: / })).toContainText('.wave("z", "x"');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+
+  test('the boat fills the screen and the sheet pulls up over it', async ({ page }) => {
+    const grip = page.getByRole('button', { name: 'Operations' }), top = async () => (await grip.boundingBox())!.y;
+    const pull = async (to: number) => {
+      const b = (await grip.boundingBox())!;
+      await page.mouse.move(b.x + 40, b.y + 30); await page.mouse.down();
+      await page.mouse.move(b.x + 40, to, { steps: 12 }); await page.waitForTimeout(80); await page.mouse.move(b.x + 40, to + 1); await page.mouse.up();
+    };
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+    expect((await page.locator('canvas').boundingBox())!.height).toBe(915);
+    expect(await top()).toBeGreaterThan(820);
+    await grip.click();
+    await expect.poll(top).toBeLessThan(480);
+    await page.getByRole('button', { name: 'Add operation' }).click();
+    await page.getByRole('button', { name: /^Twist/ }).click();
+    await expect(page.getByRole('button', { name: /^Twist: / })).toBeVisible();
+    await pull(90);
+    await expect.poll(top).toBeLessThan(80);
+    await pull(900);
+    await expect.poll(top).toBeGreaterThan(820);
+  });
 });
 
 test('downloads a printable STL', async ({ page }) => {

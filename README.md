@@ -16,7 +16,7 @@ uv sync          # needs a C++ compiler; on macOS: xcode-select --install
 import numpy as np
 from benchysdf import benchy
 
-b = benchy()  # or benchy("no_text"), benchy("filled")
+b = benchy()  # or benchy(text=False), benchy(filled=True), or both
 b(points)  # exact signed distance in mm, negative inside
 b.gradient(points)
 b.closest(points)
@@ -39,13 +39,12 @@ b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your o
 
 ## Models
 
-| `benchy(...)` | What it is |
+| Option | What it does |
 |---|---|
-| `"original"` (default) | As published |
-| `"no_text"` | Without the "#3DBenchy" plate on the stern, the print under the hull and the tiny print in the cabin |
-| `"filled"` | Solid: cabin, cargo box, chimney, rod holder, hawseholes and stern bore are filled. The lettering stays |
+| `text=False` | Removes the "#3DBenchy" plate on the stern, the print under the hull and the tiny print in the cabin |
+| `filled=True` | Makes it solid: cabin, cargo box, chimney, rod holder, hawseholes and stern bore are filled |
 
-Both variants are edits of the CAD solid, so they are as exact as the original.
+They combine, and `benchy_baked()` takes the same options. Both are edits of the CAD solid, so the result is as exact as the original.
 
 ## How it works
 

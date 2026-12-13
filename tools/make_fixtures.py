@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from build_data import VARIANTS
 
 import benchysdf
 
@@ -18,9 +19,8 @@ PATH = Path(__file__).resolve().parent.parent / "web/tests/fixtures.json"
 cases = json.loads(PATH.read_text())
 rng = np.random.default_rng(0)
 for case in cases:
-    shape = eval(
-        f"benchysdf.benchy({case.get('model', 'original')!r}){''.join(case['code'])}"
-    )  # our own file, not user input
+    boat = benchysdf.benchy(**VARIANTS[case.get("model", "original")])
+    shape = eval(f"boat{''.join(case['code'])}")  # our own file, not user input
     V, F = shape.mesh(0.3)
     v = V[F]
     area = np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1)
