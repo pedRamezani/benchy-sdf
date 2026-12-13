@@ -23,7 +23,9 @@ export function parse(buf: ArrayBuffer): FieldData {
 }
 
 export async function load(): Promise<FieldData> {
-  const inline = document.getElementById('field-data')?.textContent;
+  // Base64 text inside the page (viewer.html), or in a file next to it where a host only serves text.
+  const tag = document.getElementById('field-data');
+  const inline = tag?.dataset.src ? await (await fetch(tag.dataset.src)).text() : tag?.textContent;
   let packed: Blob;
   if (inline) packed = new Blob([Uint8Array.from(atob(inline), (c) => c.charCodeAt(0))]);
   else {
