@@ -1,0 +1,81 @@
+"""Helpers for closed triangle meshes: V is (n, 3) float, F is (m, 3) int."""
+
+from __future__ import annotations
+
+import numpy as np
+
+
+def check_closed(F: np.ndarray) -> None:
+    """Raise unless every directed edge appears once and is matched by its reverse."""
+    F = np.asarray(F, np.int64)
+    e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    n = F.max() + 1
+    a, b = np.sort(e[:, 0] * n + e[:, 1]), np.sort(e[:, 1] * n + e[:, 0])
+    if (a[1:] == a[:-1]).any() or not np.array_equal(a, b):
+        raise ValueError("mesh is not a closed, consistently oriented manifold")
+
+
+def volume(V: np.ndarray, F: np.ndarray) -> float:
+    v = V[F]
+    return float(np.einsum("ij,ij->", v[:, 0], np.cross(v[:, 1], v[:, 2])) / 6)
+
+
+def rotation(axis, degrees: float) -> np.ndarray:
+    a = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis] if isinstance(axis, str) else axis
+    a = np.asarray(a, float) / np.linalg.norm(a)
+    k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    t = np.radians(degrees)
+    return np.eye(3) + np.sin(t) * k + (1 - np.cos(t)) * k @ k
+
+
+def subdivide(V, F, max_edge):
+    """Split every edge longer than max_edge at its midpoint until none is left (stays watertight)."""
+    while True:
+        e = np.sort(F[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+        key, inv = np.unique(e[:, 0].astype(np.int64) * len(V) + e[:, 1], return_inverse=True)
+        u, inv = np.c_[key // len(V), key % len(V)], inv.reshape(-1, 3)
+        long = np.linalg.norm(V[u[:, 0]] - V[u[:, 1]], axis=1) > max_edge
+        if not long.any():
+            return V, F
+        mid = np.full(len(u), -1)
+        mid[long] = len(V) + np.arange(long.sum())
+        V = np.concatenate([V, V[u[long]].mean(1)])
+        m = mid[inv]
+        cut = m >= 0
+        n = cut.sum(1)
+        out = [F[n == 0]]
+        for k in range(3):  # rotate each triangle into a canonical case
+            r = [k, (k + 1) % 3, (k + 2) % 3]
+            f, g, c = F[:, r], m[:, r], cut[:, r]
+            s = (n == 1) & c[:, 0]
+            a, b, d, x = f[s, 0], f[s, 1], f[s, 2], g[s, 0]
+            out += [np.c_[a, x, d], np.c_[x, b, d]]
+            s = (n == 2) & ~c[:, 2]
+            a, b, d, x, y = f[s, 0], f[s, 1], f[s, 2], g[s, 0], g[s, 1]
+            out += [np.c_[x, b, y], np.c_[a, x, y], np.c_[a, y, d]]
+        s = n == 3
+        a, b, d = F[s].T
+        x, y, z = m[s].T
+        out += [np.c_[a, x, z], np.c_[x, b, y], np.c_[z, y, d], np.c_[x, y, z]]
+        F = np.concatenate(out)
+
+
+def without_folds(V: np.ndarray, W: np.ndarray, F: np.ndarray) -> np.ndarray:
+    """Vertices moved from V to W, except where that would tip a triangle over.
+
+    A folded triangle makes the surface cross itself, which slicers report as a defect.
+    """
+
+    def normals(P):
+        t = P[F]
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+
+    before, W = normals(V), W.copy()
+    while True:
+        tipped = np.einsum("ij,ij->i", before, normals(W)) < 0.5
+        move = np.unique(F[tipped])
+        move = move[(W[move] != V[move]).any(1)]
+        if not len(move):
+            return W
+        W[move] = V[move]

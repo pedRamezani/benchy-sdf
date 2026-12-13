@@ -1,0 +1,342 @@
+import pathlib
+import xml.etree.ElementTree as ET
+import zipfile
+
+import numpy as np
+import pytest
+
+import benchysdf
+from benchysdf import MeshSDF, Path, benchy, benchy_baked, box, cylinder, sphere, torus
+from benchysdf._mesh import check_closed, volume
+from benchysdf._native import core, i64, ptr
+
+
+@pytest.fixture(scope="module")
+def b():
+    return benchy()
+
+
+def cloud(s, n, pad=5, seed=0):
+    r = np.random.default_rng(seed)
+    return r.uniform(s.bounds[0] - pad, s.bounds[1] + pad, (n, 3))
+
+
+def on_surface(s, n, seed=0):
+    r = np.random.default_rng(seed)
+    v = s.V[s.F]
+    a = np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1)
+    u, w = np.sqrt(r.random(n)), r.random(n)
+    return np.einsum("nk,nkj->nj", np.c_[1 - u, u * (1 - w), u * w], v[r.choice(len(a), n, p=a / a.sum())])
+
+
+def brute(s, p):
+    d, w = np.empty(len(p)), np.empty(len(p))
+    core.mesh_brute(s._h, ptr(p), i64(len(p)), ptr(d), ptr(w))
+    return d, w
+
+
+def assert_true_sdf(s, n=3000):
+    """Distance and sign against brute force + winding number, half of the points hugging the surface."""
+    near = on_surface(s, n) + np.random.default_rng(1).normal(0, 0.02, (n, 3))
+    p = np.concatenate([cloud(s, n), near])
+    d, w = brute(s, p)
+    assert np.abs(w - np.round(w)).max() < 1e-6  # watertight
+    np.testing.assert_allclose(s(p), d, atol=1e-9)
+
+
+def test_exact(b):
+    assert_true_sdf(b, 10000)
+
+
+def test_eikonal_and_closest(b):
+    p = cloud(b, 100000)
+    _, g, _ = b.query(p)
+    np.testing.assert_allclose(np.linalg.norm(g, axis=1), 1, atol=1e-9)
+    assert np.abs(b(b.closest(p))).max() < 1e-9
+    q = cloud(b, 100000, seed=3)
+    assert (np.abs(b(p) - b(q)) <= np.linalg.norm(p - q, axis=1) + 1e-9).all()
+    far = cloud(b, 1000, pad=1000)
+    assert np.isfinite(b(far)).all()
+
+
+@pytest.mark.parametrize(
+    "name,fn",
+    {
+        "stretch": lambda s: s.stretch(1.3, 0.8, 1.6),
+        "mirror": lambda s: s.stretch(x=-1),
+        "rotate": lambda s: s.rotate((1, 2, 3), 40),
+        "twist": lambda s: s.twist(1.5),
+        "bend": lambda s: s.bend(60),
+        "taper": lambda s: s.taper(0.5),
+        "bend_linear": lambda s: s.bend_linear(x=10, y=5),
+        "bend_radial": lambda s: s.bend_radial(8),
+        "repeat": lambda s: s.repeat(2, 2),
+        "wave": lambda s: s.wave("x", "y", 3, 25),
+        "follow": lambda s: s.follow([(-30, 0, 0), (-10, 3, 0), (10, 10, 2), (30, 22, 6)]),
+    }.items(),
+)
+def test_deformed_is_still_exact(b, name, fn):
+    s = fn(b)
+    assert s.exact
+    assert_true_sdf(s, 1000)
+
+
+def test_rigid_matches_domain_transform(b):
+    p = cloud(b, 20000)
+    np.testing.assert_allclose(
+        b.rotate("z", 90).translate(1, 2, 3).scale(2)(2 * (np.c_[-p[:, 1], p[:, 0], p[:, 2]] + [1, 2, 3])),
+        2 * b(p),
+        atol=1e-9,
+    )
+
+
+def test_wave_preserves_volume_and_sections(b):
+    s = b.wave("x", "z", 4, 30, phase=40)
+    assert s.volume == pytest.approx(b.volume, rel=1e-3)
+    p = cloud(b, 20000)
+    shift = 4 * np.sin(2 * np.pi / 30 * p[:, 0] + np.radians(40))
+    far = np.abs(b(p)) > 0.1
+    np.testing.assert_array_equal(np.sign(s(p + shift[:, None] * [0, 0, 1]))[far], np.sign(b(p))[far])
+    with pytest.raises(ValueError, match="another"):
+        b.wave("x", "x")
+
+
+def test_follow_straight_path_changes_nothing(b):
+    lo, hi = b.bounds[:, 0]
+    p = cloud(b, 5000)
+    np.testing.assert_allclose(b.follow([(lo, 0, 0), (hi, 0, 0)])(p), b(p), atol=1e-6)
+
+
+def test_path_passes_through_its_points_with_a_square_frame():
+    pts = np.array([(0, 0, 0), (10, 5, 0), (20, -5, 8), (25, 0, 30)], float)
+    c = Path(pts)
+    for q in pts:
+        assert np.linalg.norm(c.position - q, axis=1).min() < 0.05
+    frame = np.stack([c.tangent, c.side, c.up], 1)
+    np.testing.assert_allclose(frame @ frame.transpose(0, 2, 1), np.broadcast_to(np.eye(3), frame.shape), atol=1e-6)
+    np.testing.assert_allclose(np.linalg.det(frame), 1, atol=1e-6)
+
+
+def test_sweep_of_a_sphere_is_a_capsule():
+    s = sphere((0, 0, 0), 5).sweep([(0, 0, 0), (20, 0, 0)])
+    p = cloud(s, 20000)
+    axis = np.c_[np.clip(p[:, 0], 0, 20), np.zeros((len(p), 2))]
+    true = np.linalg.norm(p - axis, axis=1) - 5
+    near = np.abs(true) < 1
+    np.testing.assert_allclose(s(p)[near], true[near], atol=0.01)
+
+
+def test_variants(b):
+    plain, solid = benchy("no_text"), benchy("filled")
+    assert_true_sdf(plain, 1000)
+    assert_true_sdf(solid, 1000)
+    # The print under the hull is recessed to z = 0.3; without text that is solid plastic.
+    letters = on_surface(b, 400000)
+    letters = letters[np.abs(letters[:, 2] - 0.3) < 1e-6]
+    assert len(letters) > 100
+    assert (plain(letters) < -0.05).all()
+    # Cabin, cargo box and chimney are air in the original and deep inside the filled one.
+    voids = np.array([[2, 0, 25], [-12, 0, 12], [-4, 0, 42]], float)
+    assert (b(voids) > 1).all()
+    assert (plain(voids) > 1).all()
+    assert (solid(voids) < -1).all()
+    with pytest.raises(ValueError, match="unknown variant"):
+        benchy("tugboat")
+
+
+def test_twist_preserves_volume(b):
+    s = b.twist(1.5)
+    assert volume(s.V, s.F) == pytest.approx(volume(b.V, b.F), rel=1e-3)
+
+
+def test_redistance(b):
+    f = b.inflate(0.5)
+    s = f.redistance(0.25)
+    assert_true_sdf(s, 1000)
+    p = cloud(b, 50000)
+    p = p[f(p) > 0]  # inflate is exact outside
+    assert np.abs(s(p) - f(p)).max() < 0.25
+    assert np.abs(s(p) - f(p)).mean() < 0.005
+
+
+def test_booleans():
+    s = sphere((0, 0, 0), 5).subtract(box((0, -9, -9), (9, 9, 9))).redistance(0.2)
+    assert s(np.array([[-2.0, 0, 0], [2.0, 0, 0]])) == pytest.approx([-2, 2], abs=0.02)
+    assert volume(s.V, s.F) == pytest.approx(2 / 3 * np.pi * 125, rel=0.01)
+
+
+def test_baked(b):
+    k = benchy_baked()
+    p = on_surface(b, 100000)
+    e = np.abs(k(p))
+    assert e.mean() < 0.005 and e.max() < 0.125
+    p = cloud(b, 200000, pad=5)
+    e = np.abs(k(p) - b(p))
+    assert e.mean() < 0.03 and e.max() < 1.0
+    p = cloud(b, 200000, pad=500)  # far beyond the grid: an estimate, good to a few percent
+    d = b(p)
+    e = np.abs(k(p) - d)
+    assert e.mean() < 0.02 * d.mean() and (e < 0.2 * np.maximum(d, 5)).all()
+
+
+FIELDS = {
+    "inflate": lambda s: s.inflate(1),
+    "shell": lambda s: s.shell(1),
+    "hollow": lambda s: s.hollow(1),
+    "lattice": lambda s: s.lattice(8, 1, 1),
+    "ripple": lambda s: s.ripple(0.5, 6),
+    "union": lambda s: s.union(sphere((20, 0, 20), 9), smooth=4),
+    "intersect": lambda s: s.intersect(sphere((0, 0, 20), 20), smooth=4),
+    "subtract": lambda s: s.subtract(sphere((0, 0, 20), 12), smooth=4),
+    "xor": lambda s: s.xor(sphere((0, 0, 20), 12)),
+    "cut": lambda s: s.cut("z", 20, "below"),
+    "morph": lambda s: s.morph(sphere((0, 0, 20), 20), 0.5),
+    "transition": lambda s: s.transition(box((-20, -15, 0), (20, 15, 48)), "x"),
+    "elongate": lambda s: s.elongate(x=20, z=5),
+    "sweep": lambda s: s.sweep([(0, 0, 0), (25, 12, 0), (50, 0, 15)], step=0.5),
+    "symmetrize": lambda s: s.symmetrize("x", 0, "below"),
+}
+
+
+@pytest.mark.parametrize("name", FIELDS)
+def test_field_is_a_safe_bound(b, name):
+    """1-Lipschitz (so it never overestimates distance) and entirely inside its stated bounds."""
+    s = FIELDS[name](b)
+    assert not s.exact
+    r = np.random.default_rng(5)
+    p = cloud(s, 60000)
+    q = p + r.normal(0, 0.3, p.shape)
+    assert (np.abs(s(p) - s(q)) <= np.linalg.norm(p - q, axis=1) * (1 + 1e-6) + 1e-9).all()
+    p = cloud(s, 200000)
+    inside = p[s(p) < 0]
+    assert len(inside) > 100
+    assert (inside >= s.bounds[0] - 1e-9).all()
+    assert (inside <= s.bounds[1] + 1e-9).all()
+
+
+@pytest.mark.parametrize("name", FIELDS)
+def test_redistance_never_flips_the_sign(b, name):
+    """Compared with the field itself and with the exact winding number."""
+    s = FIELDS[name](b)
+    m = s.redistance(0.4)
+    p = cloud(s, 30000)
+    d, v = m(p), s(p)
+    # Parts thinner than the voxel may vanish, but nothing more than a voxel from the surface flips.
+    assert (np.sign(d) == np.sign(v))[(np.abs(d) > 0.4) & (np.abs(v) > 0.4)].all()
+    q = p[:2000]
+    q = np.concatenate([q, p[(np.sign(d) != np.sign(v)) & (np.abs(d) > 0.4)]])
+    _, w = brute(m, q)
+    assert ((w > 0.5) == (m(q) < 0)).all()
+
+
+def test_sign_survives_self_crossing(b):
+    """A bend this tight drives bow and stern through each other."""
+    s = b.bend(500, max_edge=2)
+    p = cloud(s, 3000)
+    _, w = brute(s, p)
+    assert w.max() > 1.5
+    assert ((w > 0.5) == (s(p) < 0)).all()
+
+
+def test_robust_and_fast_signs_agree(b):
+    p = cloud(b, 100000)
+    np.testing.assert_array_equal(MeshSDF(b.V, b.F, robust=True)(p), b(p))
+
+
+def test_offset_after_a_shrunk_field_is_in_mm():
+    """ripple divides its values by a safety factor; inflating by 1 must still add 1 mm."""
+    s = box((-10, -10, -10), (10, 10, 10)).ripple(1.0, 8.0)
+    assert s.shrunk
+    assert s.cut("z", 0).shrunk
+    grown = s.inflate(1.0)
+    p = s.redistance(0.2).V[::50]
+    np.testing.assert_allclose(grown(p), -1, atol=0.1)
+
+
+def test_elongate_keeps_the_ends(b):
+    s = b.elongate(x=20)
+    p = cloud(b, 20000)
+    c = b.bounds.mean(0)
+    p = p[p[:, 0] > c[0]]
+    np.testing.assert_allclose(s(p + [10, 0, 0]), b(p), atol=1e-9)
+
+
+def test_lattice_wall_thickness():
+    s = box((0, 0, 0), (40, 40, 40)).lattice(cell=10, wall=1)
+    n = 100
+    t = (np.arange(n) + 0.5) * 40 / n
+    filled = (s(np.stack(np.meshgrid(t, t, t), -1)) < 0).mean()
+    # A gyroid sheet has area 3.0915 per unit cell of side 1.
+    assert filled * 10 / 3.0915 == pytest.approx(1, rel=0.12)
+
+
+def test_double_offsets():
+    cube = box((0, 0, 0), (10, 10, 10))
+    r = 2.0
+    # Distance from the sharp corner to a sphere-rounded one, good to about one voxel.
+    assert cube.round_edges(r, 0.2)(np.zeros((1, 3)))[0] == pytest.approx((np.sqrt(3) - 1) * r, abs=0.25)
+    ell = cube.union(box((0, 0, 0), (20, 10, 4))).fill_creases(r, 0.2)
+    assert ell(np.array([[10 + 0.3, 5, 4 + 0.3]]))[0] < 0
+
+
+def test_primitives_are_exact():
+    for s in (sphere((1, 2, 3), 4), cylinder((1, 2, 3), 4, 6, "x"), torus((1, 2, 3), 6, 2, "y")):
+        m = s.redistance(0.15)
+        p = cloud(s, 5000)
+        np.testing.assert_allclose(s(p), m(p), atol=0.1)
+
+
+def read_stl(path):
+    raw = path.read_bytes()
+    n = int(np.frombuffer(raw, "<u4", 1, 80)[0])
+    assert len(raw) == 84 + 50 * n
+    tri = np.frombuffer(raw, np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), n, 84)["v"]
+    return tri.astype(float)
+
+
+def test_export_stl(b, tmp_path):
+    info = b.stretch(z=0.5).save(tmp_path / "a.stl")
+    v = read_stl(tmp_path / "a.stl")
+    assert len(v) == info["triangles"] == len(b.F)
+    assert v[..., 2].min() == pytest.approx(0, abs=1e-5)
+    assert np.ptp(v[..., 2]) == pytest.approx(24, abs=1e-4)
+    assert info["volume_cm3"] == pytest.approx(volume(b.V, b.F) / 2000, abs=1e-3)
+
+
+def test_export_3mf_roundtrip(b, tmp_path):
+    s = b.hollow(1.2).cut("z", 10, "above")
+    info = s.save(tmp_path / "a.3mf", voxel=0.5)
+    with zipfile.ZipFile(tmp_path / "a.3mf") as z:
+        assert z.testzip() is None
+        assert {"[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"} == set(z.namelist())
+        root = ET.fromstring(z.read("3D/3dmodel.model"))
+    assert root.attrib["unit"] == "millimeter"
+    ns = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
+    V = np.array([[float(v.attrib[a]) for a in "xyz"] for v in root.iterfind(".//m:vertex", ns)])
+    F = np.array([[int(t.attrib[a]) for a in ("v1", "v2", "v3")] for t in root.iterfind(".//m:triangle", ns)])
+    check_closed(F)
+    assert volume(V, F) / 1000 == pytest.approx(info["volume_cm3"], abs=1e-3)
+
+
+def test_export_rejects(b, tmp_path):
+    with pytest.raises(ValueError, match="cannot write"):
+        b.save(tmp_path / "a.obj")
+    with pytest.raises(ValueError, match="nothing left"):
+        b.inflate(-30).save(tmp_path / "a.stl")
+
+
+def test_data_files_load_on_any_numpy():
+    """Format 1.0 with plain little-endian dtypes and no pickles: readable since numpy 1.0."""
+    for path in (pathlib.Path(benchysdf.__file__).parent / "data").glob("*.npz"):
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                with z.open(name) as fh:
+                    assert np.lib.format.read_magic(fh) == (1, 0)
+                    dtype = np.lib.format.read_array_header_1_0(fh)[2]
+                    assert dtype.str in ("<f8", "<i4", "<f4", "<f2"), name
+
+
+def test_open_mesh_rejected(b):
+    with pytest.raises(ValueError):
+        MeshSDF(b.V, b.F[1:])
+    check_closed(b.F)

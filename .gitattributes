@@ -1,0 +1,5 @@
+# Model files stay byte for byte as published.
+*.step -text
+*.stl binary
+*.npz binary
+*.bin binary

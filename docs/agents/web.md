@@ -1,0 +1,22 @@
+# Web app
+
+Svelte 5 with runes and Vite, no SvelteKit.
+
+- `ops.ts` defines the operations, `shader.ts` turns a list of them into GLSL, `renderer.ts` draws and samples on the GPU, `mesher.ts` makes the STL in a worker, `share.ts` keeps the shape in the URL.
+- Only adding, removing, reordering or toggling an operation recompiles the shader. Parameter values go through the `u` uniform array, 8 per operation. Curves (`path` in `ops.ts`, built by `path.ts`) go through a small texture.
+- `npm run build` writes `viewer.html` at the repo root with the data embedded, so it opens without a server. `npm run dev` fetches `public/benchy.bin` instead.
+- Values from the URL end up in printed Python. `decode()` in `share.ts` must keep clamping numbers and checking choices against `OPS`.
+
+- The models share one brick atlas; `Renderer.use()` swaps only the coarse grid and the brick index.
+- Draft resolution adapts to the frame rate in `Viewport.svelte`. Keep that in mind before adding cost to `map()`: phones run this too.
+
+## Tests
+
+- `npm test` covers logic and needs no browser.
+- `npm run test:e2e` compares the shader with Python and needs a GPU. It uses an installed Chrome or Brave; set `BROWSER_PATH` for another Chromium.
+
+## Design
+
+Colours, fonts and spacing come from `src/tokens.css` (Hallmark theme "Vantage"). Lime is only for the primary action, the operation being edited and what the tool found (the surface line of a slice, export results). Frames show only their corners (`.ticks`). The mono face is only for code; numbers are tabular Geologica.
+
+On narrow screens the preview is sticky, so the boat stays visible while its operations are edited.

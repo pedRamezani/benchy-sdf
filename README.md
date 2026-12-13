@@ -1,0 +1,73 @@
+# BenchySDF
+
+A true signed distance field of 3DBenchy, built from the CAD (STEP) solid, that you can deform, combine and print.
+
+## Try it
+
+Open `viewer.html` in a browser. Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. (`make web-install web-build` creates the file if it is missing.)
+
+## Python
+
+```bash
+uv sync          # needs a C++ compiler; on macOS: xcode-select --install
+```
+
+```python
+import numpy as np
+from benchysdf import benchy
+
+b = benchy()  # or benchy("no_text"), benchy("filled")
+b(points)  # exact signed distance in mm, negative inside
+b.gradient(points)
+b.closest(points)
+
+b.stretch(z=1.5).twist(1.2).save("twister.3mf")
+b.lattice(cell=8, wall=1, skin=1).cut("y", 0).save("gyroid.stl", voxel=0.2)
+b.wave("x", "z", amplitude=4, wavelength=35).save("rough_sea.3mf")
+b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)]).save("turning.3mf")  # curve the boat along a path
+b.sweep([(0, 0, 0), (20, 10, 0), (40, 0, 15)]).save("trail.3mf")  # everything it passes through
+b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your own
+```
+
+| Kind | Operations | Distance afterwards |
+|---|---|---|
+| Place | translate, rotate, scale, mirror, on_bed, affine, repeat | exact |
+| Deform | stretch, twist, bend, bend_linear, bend_radial, taper, wave, follow, deform | exact |
+| Offset | inflate, shell, hollow, lattice, ripple, displace, round_edges, fill_creases | surface right, distance a safe lower bound |
+| Combine | union, intersect, subtract (each with `smooth=`), xor, morph, transition, sweep | same |
+| Cut and fold | cut, elongate, symmetrize | same |
+
+## Models
+
+| `benchy(...)` | What it is |
+|---|---|
+| `"original"` (default) | As published |
+| `"no_text"` | Without the "#3DBenchy" plate on the stern, the print under the hull and the tiny print in the cabin |
+| `"filled"` | Solid: cabin, cargo box, chimney, rod holder, hawseholes and stern bore are filled. The lettering stays |
+
+Both variants are edits of the CAD solid, so they are as exact as the original.
+
+## How it works
+
+Warping the input of an SDF gives wrong distances, so deformations here move the surface and rebuild the field.
+After any of the others, `.redistance(voxel)` gives a true SDF again; sharp edges are rounded at about the voxel size.
+
+Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=2).inflate(1)` adds an even one.
+
+## Printing
+
+`save()` writes `.3mf` or `.stl`, closed, in mm, centred on the bed. Prefer 3MF: it records the unit, so a slicer cannot guess the scale wrong. `voxel` sets the detail for shapes that have to be meshed; keep it below half of your thinnest wall. `hollow()` leaves a sealed cavity, so cut a drain hole for resin.
+
+## Speed
+
+`benchy()` is exact. `benchy_baked()`, or `.bake()` on any field, is about 200 times faster and approximate: on average 0.001 mm off at the surface and 0.02 mm nearby. `uv run python tools/bench.py` measures your machine.
+
+## Credits
+
+3DBenchy by Daniel Norée, CC0. Operations follow [fogleman/sdf](https://github.com/fogleman/sdf) and [Inigo Quilez](https://iquilezles.org/articles/distfunctions/). The inside test follows Barill et al., *Fast Winding Numbers for Soups and Clouds* (2018).
+
+## License
+
+MIT, see [LICENSE](LICENSE). The model is CC0. The fonts inside `viewer.html` (Geologica, Atkinson Hyperlegible Mono) are under the SIL Open Font License 1.1.
+
+Contributing, or working with a coding agent: start at [AGENTS.md](AGENTS.md).

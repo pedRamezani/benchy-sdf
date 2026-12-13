@@ -1,0 +1,176 @@
+import type { FieldData } from './data';
+import { boxes, type Box, MAX_OPS, type Model, type Op, OPS } from './ops';
+import { NODES } from './path';
+import { field, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
+
+export interface Camera { az: number; el: number; zoom: number }
+export interface Slice { on: boolean; axis: number; at: number }
+type Program = { id: WebGLProgram; at: Record<string, WebGLUniformLocation | null> };
+
+export class Renderer {
+  private gl: WebGL2RenderingContext;
+  private key = '';
+  private view?: Program;
+  private sampler?: Program;
+  private samplerKey = '';
+  private model?: Model;
+  private bounds!: Box;
+
+  constructor(private canvas: HTMLCanvasElement, private data: FieldData) {
+    const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error('this browser has no WebGL2');
+    this.gl = gl;
+    gl.bindVertexArray(gl.createVertexArray());
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    const { B, count, dim: [x, y, z] } = data, M = B + 1, per = Math.ceil(Math.cbrt(count));
+    this.texture(0, gl.R16F, per * M, per * M, per * M, gl.LINEAR);
+    for (let i = 0; i < count; i++)
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, (i % per) * M, (Math.floor(i / per) % per) * M, Math.floor(i / (per * per)) * M, M, M, M, gl.RED, gl.HALF_FLOAT, data.bricks, i * M ** 3);
+    this.texture(1, gl.R16F, 2 * z + 1, 2 * y + 1, 2 * x + 1, gl.LINEAR);
+    this.texture(2, gl.R32I, z, y, x, gl.NEAREST);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, NODES, MAX_OPS * 3);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    this.use('original');
+  }
+
+  /** Switch to another variant of the boat. All share one brick atlas, so only the two small grids change. */
+  use(model: Model) {
+    if (model === this.model) return;
+    const { gl, data: { variants, dim: [x, y, z] } } = this, v = variants[model];
+    gl.activeTexture(gl.TEXTURE1);
+    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, 2 * z + 1, 2 * y + 1, 2 * x + 1, gl.RED, gl.HALF_FLOAT, v.coarse);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, z, y, x, gl.RED_INTEGER, gl.INT, v.index);
+    this.model = model;
+    this.bounds = v.bounds;
+  }
+
+  /** Everything about the operations that is not in the shader source. */
+  private feed(at: Program['at'], ops: Op[]) {
+    const gl = this.gl, curves = paths(this.bounds, ops);
+    gl.uniform1fv(at.u, uniforms(this.bounds, ops));
+    if (!curves) return;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NODES, MAX_OPS * 3, gl.RGBA, gl.FLOAT, curves);
+  }
+
+  private texture(unit: number, format: number, w: number, h: number, d: number, filter: number) {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_3D, gl.createTexture());
+    gl.texStorage3D(gl.TEXTURE_3D, 1, format, w, h, d);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+  }
+
+  private compile(fragment: string, old?: Program): Program {
+    const gl = this.gl, id = gl.createProgram()!;
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(id, s); gl.deleteShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`shader: ${gl.getShaderInfoLog(s)}`);
+    }
+    gl.linkProgram(id);
+    if (!gl.getProgramParameter(id, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`shader link: ${gl.getProgramInfoLog(id)}`);
+    if (old) gl.deleteProgram(old.id);
+    const at: Program['at'] = {};
+    for (let i = 0; i < gl.getProgramParameter(id, gl.ACTIVE_UNIFORMS); i++) {
+      const name = gl.getActiveUniform(id, i)!.name;
+      at[name.replace('[0]', '')] = gl.getUniformLocation(id, name);
+    }
+    gl.useProgram(id);
+    const d = this.data;
+    gl.uniform1i(at.atlas, 0); gl.uniform1i(at.coarse, 1); gl.uniform1i(at.index, 2); gl.uniform1i(at.paths, 5);
+    gl.uniform3iv(at.dim, d.dim); gl.uniform3fv(at.origin, d.origin); gl.uniform1f(at.size, d.size);
+    gl.uniform1i(at.B, d.B); gl.uniform1i(at.perRow, Math.ceil(Math.cbrt(d.count)));
+    return { id, at };
+  }
+
+  draw(ops: Op[], cam: Camera, slice: Slice, quality: number) {
+    const { gl, canvas } = this;
+    const key = ops.map((o) => `${o.id}${+o.on}`).join();
+    if (!this.view || key !== this.key) { this.view = this.compile(field(ops) + VIEW, this.view); this.key = key; }
+    const s = Math.min(devicePixelRatio, 2) * quality;
+    const w = Math.max(1, Math.round(canvas.clientWidth * s)), h = Math.max(1, Math.round(canvas.clientHeight * s));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const { at, id } = this.view, box = boxes(this.bounds, ops).at(-1)!;
+    const center = box.lo.map((x, i) => (x + box.hi[i]) / 2), radius = Math.hypot(...box.lo.map((x, i) => box.hi[i] - x)) / 2 + 1;
+    const { az, el } = cam, dist = cam.zoom * 38.4 * 3.9;
+    const f = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)], r = [-Math.sin(az), Math.cos(az), 0];
+    const u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(id);
+    gl.viewport(0, 0, w, h);
+    this.feed(at, ops);
+    gl.uniform3fv(at.center, center); gl.uniform1f(at.radius, radius);
+    gl.uniform3fv(at.eye, f.map((x, i) => x * dist + center[i])); gl.uniformMatrix3fv(at.cam, false, [...r, ...u, ...f]);
+    gl.uniform2f(at.res, w, h);
+    gl.uniform1i(at.axis, slice.on ? slice.axis : -1); gl.uniform1f(at.slice, slice.at);
+    gl.uniform1i(at.distorted, +ops.some((o) => o.on && OPS[o.id].distorts));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private target(ops: Op[], w: number, h: number): { p: Program; done: () => void } {
+    const gl = this.gl;
+    if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('this browser cannot read the field back from the GPU');
+    const key = ops.map((o) => `${o.id}${+o.on}`).join();
+    if (!this.sampler || key !== this.samplerKey) { this.sampler = this.compile(field(ops) + SAMPLE, this.sampler); this.samplerKey = key; }
+    const tex = gl.createTexture(), fb = gl.createFramebuffer();
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { p: this.sampler, done: () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(tex); } };
+  }
+
+  /** Field values at arbitrary points (x, y, z triples). */
+  sample(ops: Op[], xyz: ArrayLike<number>): Float32Array {
+    const gl = this.gl, n = xyz.length / 3, w = Math.min(n, 1024), h = Math.ceil(n / w);
+    const { p, done } = this.target(ops, w, h), src = new Float32Array(w * h * 4), out = new Float32Array(w * h * 4);
+    for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) src[i * 4 + a] = xyz[i * 3 + a];
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, src);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.useProgram(p.id);
+    gl.viewport(0, 0, w, h);
+    gl.uniform1i(p.at.points, 3); gl.uniform1i(p.at.grid, 0); this.feed(p.at, ops);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out);
+    gl.deleteTexture(tex);
+    done();
+    return Float32Array.from({ length: n }, (_, i) => out[i * 4]);
+  }
+
+  /** Field values on a regular grid that encloses the shape, x fastest. */
+  async grid(ops: Op[], voxel: number, progress: (t: number) => void) {
+    const gl = this.gl, box: Box = boxes(this.bounds, ops).at(-1)!;
+    const start = box.lo.map((x) => x - 1.5 * voxel), dim = box.lo.map((x, i) => Math.ceil((box.hi[i] - x) / voxel) + 4);
+    const [nx, ny, nz] = dim, total = nx * ny * nz;
+    if (total > 45e6 || Math.max(nx, ny) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new Error('the shape is too large for this detail; choose a coarser one');
+    const values = new Float32Array(total), row = new Float32Array(nx * ny * 4);
+    for (let z = 0; z < nz; z += 16) {
+      // Set up again for every batch: the view may have drawn in between.
+      const { p, done } = this.target(ops, nx, ny);
+      gl.useProgram(p.id);
+      gl.uniform1i(p.at.grid, 1); gl.uniform1i(p.at.points, 3); gl.uniform1f(p.at.step_, voxel); this.feed(p.at, ops);
+      for (let k = z; k < Math.min(nz, z + 16); k++) {
+        gl.viewport(0, 0, nx, ny);
+        gl.uniform3f(p.at.start, start[0], start[1], start[2] + k * voxel);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, nx, ny, gl.RGBA, gl.FLOAT, row);
+        for (let i = 0, o = k * nx * ny; i < nx * ny; i++) values[o + i] = row[i * 4];
+      }
+      done();
+      progress(Math.min(1, (z + 16) / nz));
+      await new Promise((r) => setTimeout(r));
+    }
+    return { values, dim: dim as [number, number, number], start: start as [number, number, number], voxel };
+  }
+}

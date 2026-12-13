@@ -1,0 +1,134 @@
+import { approximate, type Box, boxes, MAX_OPS, type Op, OPS } from './ops';
+import { NODES, path } from './path';
+
+/** Each correction multiplies the cost by seven, so only this many are applied in one shape. */
+const MAX_CORRECTIONS = 2;
+export const SLOTS = 8;
+
+const HEAD = `#version 300 es
+#define NODES ${NODES}
+precision highp float; precision highp int; precision highp sampler3D; precision highp isampler3D; precision highp sampler2D;
+uniform sampler3D atlas, coarse; uniform isampler3D index;
+uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float size; uniform float u[96]; uniform sampler2D paths;
+
+// Singular value of a shear of the given strength: how much it can shorten a distance.
+float shear(float h) { return 2. / (h + sqrt(h * h + 4.)); }
+vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+
+// Curves of the operations that need one: three rows each, for position, tangent and up. t runs from 0 to 1.
+vec3 look(int y, float t) {
+  float f = clamp(t, 0., 1.) * float(NODES - 1); int i = min(int(f), NODES - 2);
+  return mix(texelFetch(paths, ivec2(i, y), 0).xyz, texelFetch(paths, ivec2(i + 1, y), 0).xyz, f - float(i));
+}
+vec3 spot(int row, float t) { return look(row * 3, t); }
+void along(int row, float t, out vec3 X, out vec3 T, out vec3 U) {
+  X = look(row * 3, t); T = normalize(look(row * 3 + 1, t)); U = normalize(look(row * 3 + 2, t));
+}
+
+// The untransformed boat: fine bricks near the surface, a coarse grid elsewhere, a lower bound outside.
+float f0(vec3 p) {
+  vec3 w = (p - origin) / size, q = clamp(w, vec3(0), vec3(dim)); float o = length(w - q) * size, d;
+  ivec3 c = min(ivec3(q), dim - 1); int id = texelFetch(index, c.zyx, 0).r;
+  if (id >= 0) {
+    float M = float(B + 1);
+    vec3 cell = vec3(id % perRow, (id / perRow) % perRow, id / (perRow * perRow));
+    d = texture(atlas, (cell * M + (q - vec3(c)).zyx * float(B) + .5) / (float(perRow) * M)).r;
+  } else d = texture(coarse, (q.zyx * 2. + .5) / vec3(dim.zyx * 2 + 1)).r;
+  return o > 0. ? sqrt(d * d + o * o) : d;
+}
+`;
+
+// First-order distance: value over gradient length. Good near the surface, which is where it is read.
+// One-sided slopes, longer than a voxel: anything else vanishes in the middle of a thin wall.
+const correction = (name: string, f: string) => `float ${name}(vec3 p) {
+  float d = ${f}(p); if (abs(d) > 6.) return d;
+  vec2 e = vec2(.15, 0);
+  vec3 g = max(abs(vec3(${f}(p + e.xyy), ${f}(p + e.yxy), ${f}(p + e.yyx)) - d), abs(vec3(${f}(p - e.xyy), ${f}(p - e.yxy), ${f}(p - e.yyx)) - d));
+  return d / clamp(length(g) / .15, .2, 1.);
+}
+`;
+
+/** GLSL for the whole stack, ending in `float map(vec3 p)`. */
+export function field(ops: Op[]): string {
+  const approx = approximate(ops);
+  let src = HEAD, prev = 'f0', corrections = 0;
+  ops.forEach((op, i) => {
+    if (!op.on) return;
+    if (approx[i] && corrections++ < MAX_CORRECTIONS) { src += correction(`n${i}`, prev); prev = `n${i}`; }
+    src += `float f${i + 1}(vec3 p) { ${OPS[op.id].glsl(prev, (k) => `u[${i * SLOTS + k}]`, i)} }\n`;
+    prev = `f${i + 1}`;
+  });
+  return `${src}float map(vec3 p) { return ${prev}(p); }\n`;
+}
+
+export function uniforms(base: Box, ops: Op[]): Float32Array {
+  const out = new Float32Array(96), b = boxes(base, ops);
+  ops.forEach((op, i) => out.set(OPS[op.id].uniforms(op.values, b[i]), i * SLOTS));
+  return out;
+}
+
+/** RGBA texels for the `paths` texture, NODES wide and three rows per operation, or nothing if no operation has a curve. */
+export function paths(base: Box, ops: Op[]): Float32Array | undefined {
+  if (!ops.some((o) => o.on && OPS[o.id].path)) return;
+  const out = new Float32Array(NODES * MAX_OPS * 3 * 4), b = boxes(base, ops);
+  ops.forEach((op, i) => {
+    const points = op.on && OPS[op.id].path?.(op.values, b[i]);
+    if (!points) return;
+    const c = path(points);
+    [c.position, c.tangent, c.up].forEach((row, r) => row.forEach((v, j) => out.set(v, ((i * 3 + r) * NODES + j) * 4)));
+  });
+  return out;
+}
+
+export const VERTEX = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.), 0, 1); }`;
+
+export const VIEW = `
+uniform vec3 eye, center; uniform mat3 cam; uniform vec2 res; uniform float radius, slice; uniform int axis; uniform bool distorted;
+out vec4 frag;
+
+vec3 grad(vec3 p, float e) {
+  vec2 h = vec2(e, -e);
+  return (h.xyy * map(p + h.xyy) + h.yyx * map(p + h.yyx) + h.yxy * map(p + h.yxy) + h.xxx * map(p + h.xxx)) / (4. * e * e);
+}
+// Slice plane: one contour per mm, pale inside the solid and dark outside, the surface in lime. w is the pixel size in mm.
+vec3 contours(float d, float w) {
+  vec3 c = d < 0. ? mix(vec3(.66, .74, .79), vec3(.36, .44, .5), clamp(-d / 5., 0., 1.)) : mix(vec3(.11, .17, .21), vec3(.05, .08, .1), clamp(d / 9., 0., 1.));
+  float f = .5 - abs(fract(d) - .5);
+  c = mix(c, d < 0. ? vec3(.1, .15, .19) : vec3(.5, .62, .7), (1. - smoothstep(w * .4, w * 1.4, f)) * .6 * clamp(.25 / w, 0., 1.));
+  return mix(c, vec3(.78, .96, .33), 1. - smoothstep(w * .6, w * 1.6, abs(d)));
+}
+void main() {
+  vec2 uv = (gl_FragCoord.xy * 2. - res) / min(res.x, res.y); vec3 rd = normalize(cam * vec3(uv * .35, -1.));
+  vec4 col = vec4(0);
+  vec3 oc = eye - center; float b = dot(oc, rd), disc = b * b - dot(oc, oc) + radius * radius;
+  float t0 = 0., t1 = -1.; if (disc > 0.) { t0 = max(0., -b - sqrt(disc)); t1 = -b + sqrt(disc); }
+  float tp = -1.; bool seen = true;
+  if (axis >= 0) { tp = (slice - eye[axis]) / rd[axis]; seen = tp > 0.; t0 = max(t0, tp); }
+  float t = t0; bool hit = false;
+  if (seen) for (int i = 0; i < 400 && t < t1; i++) {
+    float d = map(eye + rd * t); if (d < t * 2e-5 + 1e-4) { hit = true; break; } t += max(d * .8, t * 2e-5);
+  }
+  if (hit) {
+    vec3 p = eye + rd * t, n = normalize(grad(p, max(.04, t * .0003)));
+    float ao = 0., s = 1.; for (int i = 1; i <= 4; i++) { float h = .6 * float(i); ao += (h - map(p + n * h)) * s; s *= .6; } ao = clamp(1. - .35 * ao, .25, 1.);
+    vec3 L = normalize(cam * vec3(-.5, .8, .7)); float dif = max(dot(n, L), 0.), sky = .5 + .5 * n.z;
+    vec3 c = mix(vec3(.46, .55, .62), vec3(.86, .91, .93), smoothstep(-.6, .6, (p.z - center.z) / radius)) * (dif * .85 + sky * .28 * ao + .12 * ao) + pow(max(dot(n, normalize(L - rd)), 0.), 40.) * .12;
+    col = vec4(pow(c, vec3(.85)), 1);
+  }
+  if (axis >= 0 && tp > 0.) {
+    vec3 pp = eye + rd * tp; float raw = map(pp), d = raw;
+    if (distorted && abs(raw) < 9.) d /= clamp(length(grad(pp, .25)), .2, 1.);
+    if (d < 9. && length(pp - center) < radius + 9.) { float a = raw < 0. ? 1. : .6; col = mix(col, vec4(contours(d, tp * .7 / min(res.x, res.y)), 1), a); }
+  }
+  frag = col;
+}`;
+
+/** Evaluates the field at points from a texture, or on one z layer of a grid. */
+export const SAMPLE = `
+uniform sampler2D points; uniform bool grid; uniform vec3 start; uniform float step_;
+out vec4 frag;
+void main() {
+  vec3 p = grid ? start + vec3(gl_FragCoord.xy - .5, 0) * step_ : texelFetch(points, ivec2(gl_FragCoord.xy), 0).xyz;
+  frag = vec4(map(p), 0, 0, 1);
+}`;
