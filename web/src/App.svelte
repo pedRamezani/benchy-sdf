@@ -3,6 +3,7 @@
   import { cubicOut } from 'svelte/easing';
   import { Tween } from 'svelte/motion';
   import Program from './components/Program.svelte';
+  import Select from './components/Select.svelte';
   import Viewport from './components/Viewport.svelte';
   import { load, type Variant } from './lib/data';
   import type { Stats } from './lib/mesher';
@@ -83,6 +84,23 @@
   }
   const covered = $derived(phone ? Math.min(shown.current, stops[1]) : 0);
 
+  // Elsewhere the two sit side by side and the line between them can be dragged.
+  const PANEL = 432, LEAST = 320, KEPT = 'benchysdf-panel';
+  let wish = $state(PANEL);
+  const most = $derived(Math.max(LEAST, width - 360));
+  const panel = $derived(Math.round(Math.min(most, Math.max(LEAST, wish))));
+  // Storage can be off, for example inside another page. Then the width just is not remembered.
+  try { wish = Number(localStorage.getItem(KEPT)) || PANEL; } catch { /* keep the default */ }
+  function widen(to: number) {
+    wish = Math.min(most, Math.max(LEAST, to));
+    try { localStorage.setItem(KEPT, String(wish)); } catch { /* not remembered */ }
+  }
+  let pull = $state<number>();
+  function pulled(e: KeyboardEvent) {
+    const to: Record<string, number> = { ArrowLeft: panel + 24, ArrowRight: panel - 24, Home: LEAST, End: most, Enter: PANEL };
+    if (e.key in to) { e.preventDefault(); widen(to[e.key]); }
+  }
+
   // The URL always describes the shape on screen.
   $effect(() => {
     const hash = encode({ model, ops });
@@ -101,6 +119,9 @@
     history = history.slice(0, -1);
     show(decode(last));
   }
+  // Which example the operations are right now; undefined once they were changed. Follows undo and links too.
+  const same = (a: Op[], b: Op[]) => encode({ model: 'original', ops: a }) === encode({ model: 'original', ops: b });
+  const loaded = $derived(ops.length ? Object.keys(EXAMPLES).find((name) => same(EXAMPLES[name], ops)) : '');
   function example(name: string) { remember(); ops = structuredClone(EXAMPLES[name] ?? []); }
   function keys(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z' && !(e.target as HTMLElement).matches('input[type=number]')) { e.preventDefault(); undo(); }
@@ -134,23 +155,13 @@
 <svelte:window onkeydown={keys} onhashchange={() => show(decode(location.hash))} bind:innerWidth={width} bind:innerHeight={height} />
 
 {#snippet examples()}
-  <label class="field"><span>Example</span>
-    <select name="example" onchange={(e) => { example(e.currentTarget.value); e.currentTarget.value = ''; }}>
-      <option value="" selected disabled>Load one</option>
-      {#each Object.keys(EXAMPLES) as name (name)}<option>{name}</option>{/each}
-      <option value="plain">No operations</option>
-    </select>
-  </label>
+  <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
 {/snippet}
 {#snippet details()}
-  <label class="field"><span>Detail</span>
-    <select name="detail" bind:value={detail}>
-      <option value={0.5}>0.5 mm</option><option value={0.3}>0.3 mm</option><option value={0.2}>0.2 mm</option>
-    </select>
-  </label>
+  <Select label="Detail" value={detail} options={[0.5, 0.3, 0.2].map((mm) => ({ value: mm, label: `${mm} mm` }))} onchange={(mm) => (detail = mm)} />
 {/snippet}
 
-<div class="shell" class:phone style:--shown="{shown.current}px" style:--full="{stops[2]}px" style:--head="{HEAD}px">
+<div class="shell" class:phone style:--shown="{shown.current}px" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
   <header>
     <h1>Benchy SDF</h1>
     {#if !phone}{@render examples()}{/if}
@@ -172,21 +183,28 @@
         <p class="state" role="status">Unpacking the distance field</p>
       {/if}
       <p class="note" role="status">{note}</p>
-      {#if !phone || stop < 2}
-        <div class="slice ticks" class:on={slice.on}>
+      <div class="slice ticks" class:on={slice.on} inert={phone && stop === 2}>
           <label class="toggle"><input type="checkbox" name="slice" bind:checked={slice.on} />Slice</label>
           {#if slice.on}
-            <label class="field"><span class="visually-hidden">Across</span>
-              <select name="slice-axis" bind:value={slice.axis}>
-                {#each AXES as axis, i (axis)}<option value={i}>{axis}</option>{/each}
-              </select>
-            </label>
+            <Select label="Across" hideLabel value={slice.axis} options={AXES.map((axis, i) => ({ value: i, label: axis }))} onchange={(i) => (slice.axis = i)} />
             <input type="range" name="slice-at" aria-label="Slice position in mm" min="-60" max="90" step="0.1" bind:value={slice.at} />
             <output>{slice.at.toFixed(1)} mm</output>
           {/if}
         </div>
-      {/if}
     </section>
+
+    {#if !phone}
+      <!-- A separator that can be moved is a control; Svelte's rules only know the static kind. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div
+        class="divider" class:held={pull !== undefined} role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the Python panel" aria-valuenow={panel} aria-valuemin={LEAST} aria-valuemax={most} title="Drag to resize, double-click to reset"
+        onpointerdown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); pull = panel + e.clientX; }}
+        onpointermove={(e) => { if (pull !== undefined) widen(pull - e.clientX); }}
+        onlostpointercapture={() => (pull = undefined)}
+        ondblclick={() => widen(PANEL)}
+        onkeydown={pulled}
+      ></div>
+    {/if}
 
     <section class="panel" aria-label="Operations">
       <div class="head">
@@ -206,12 +224,12 @@
 </div>
 
 <style>
-  .shell { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+  .shell { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: clip; }
   header { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); background: var(--color-paper-2); }
   h1 { font-size: var(--text-lg); margin-right: var(--space-md); white-space: nowrap; }
   .export { display: flex; align-items: center; gap: var(--space-md); margin-left: auto; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) min(27rem, 48vw); min-height: 0; }
-  .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); min-height: 0; }
+  .stage { position: relative; min-width: 0; min-height: 0; overflow: clip; }
   .state { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-xl); color: var(--color-muted); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
   .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
   .slice.ticks { position: absolute; left: var(--space-md); bottom: var(--space-md); display: grid; grid-template-columns: auto; align-items: center; gap: var(--space-sm); max-width: calc(100% - 2 * var(--space-md)); padding: var(--space-2xs) var(--space-md); background: var(--color-paper); font-size: var(--text-sm); }
@@ -221,6 +239,14 @@
   .toggle { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 40px; cursor: pointer; }
   .toggle input { width: 18px; height: 18px; }
   .panel { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--color-rule); background: var(--color-paper-2); color: var(--color-ink); }
+  /* Wider than the line it sits on, so it is easy to grab. */
+  .divider { position: absolute; top: 0; bottom: 0; right: calc(var(--panel) - 6px); z-index: var(--z-base); width: 12px; cursor: col-resize; touch-action: none; }
+  .divider::before { content: ""; position: absolute; inset: 0 5px; }
+  .divider::after { content: ""; position: absolute; top: 50%; left: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: var(--radius-pill); background: var(--color-muted); }
+  .divider:hover::before, .divider.held::before { background: var(--color-muted); }
+  .divider:hover::after, .divider.held::after { background: var(--color-ink); }
+  .divider:focus-visible { outline-offset: -2px; }
+  @media (pointer: coarse) { .divider { right: calc(var(--panel) - 12px); width: 24px; } .divider::before { inset: 0 11px; } .divider::after { left: 10px; } }
   .head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); }
   .scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   .choices { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); padding: var(--space-sm) var(--space-md) 0; }
@@ -234,7 +260,8 @@
   .phone .stage { height: 100%; }
   .phone .state { bottom: var(--head); }
   .phone .note { top: calc(var(--space-3xl) - var(--space-lg)); }
-  .phone .slice.ticks { bottom: calc(var(--shown) + var(--space-sm)); }
+  /* Stops rising where the boat does, so the sheet slides over it instead of pushing it into the header. */
+  .phone .slice.ticks { bottom: calc(var(--covered) + var(--space-sm)); }
   .phone .panel { position: absolute; inset: auto 0 0; z-index: var(--z-raised); height: var(--full); border: 0; border-top: 1px solid var(--color-rule-2); transform: translateY(calc(var(--full) - var(--shown))); }
   .phone .head { gap: var(--space-md); height: var(--head); padding-block: 0; }
   .phone h2 { flex: 1; max-width: none; height: 100%; }

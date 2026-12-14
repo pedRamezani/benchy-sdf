@@ -19,4 +19,6 @@ Svelte 5 with runes and Vite, no SvelteKit.
 
 Colours, fonts and spacing come from `src/tokens.css` (Hallmark theme "Vantage"). Lime is only for the primary action, the operation being edited and what the tool found (the surface line of a slice, export results). Frames show only their corners (`.ticks`). The mono face is only for code; numbers are tabular Geologica.
 
-On an upright screen (`phone` in `App.svelte`) the preview fills the screen and the operations are a sheet with three stops. `covered` tells the renderer how much of the bottom is hidden, so the boat stays centred in the rest.
+On an upright screen (`phone` in `App.svelte`) the preview fills the screen and the operations are a sheet with three stops. `covered` tells the renderer how much of the bottom is hidden, so the boat stays centred in the rest. The slice control stops at the same height and the sheet slides over it.
+
+Use `Select.svelte` for dropdowns, not `<select>`. A dropdown shows state, never just triggers an action: the example box names the example that the operations currently equal, or "Custom".

@@ -58,6 +58,49 @@ test('choosing a model changes the code and can be undone', async ({ page }) => 
   await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
 });
 
+test('the example box names what is loaded, also after edits, undo and reload', async ({ page }) => {
+  const box = page.getByRole('combobox', { name: 'Example' });
+  await expect(box).toContainText(/^None/);
+  await box.click();
+  await page.getByRole('option', { name: 'Twister' }).click();
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(box).toHaveAccessibleName('Example Twister');
+  await page.reload();
+  await expect(box).toHaveAccessibleName('Example Twister');
+  await page.getByRole('button', { name: 'Remove Twist' }).click();
+  await expect(box).toHaveAccessibleName('Example Custom');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(box).toHaveAccessibleName('Example Twister');
+  // The same with the keyboard.
+  await box.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await expect(box).toHaveAccessibleName('Example Gondola');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await page.keyboard.press('n');
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveAccessibleName('Example None');
+});
+
+test('the Python panel can be resized and keeps its width', async ({ page }) => {
+  const line = page.getByRole('separator'), panel = page.getByRole('region', { name: 'Operations' }), wide = async () => (await panel.boundingBox())!.width;
+  expect(await wide()).toBe(432);
+  const b = (await line.boundingBox())!, x = b.x + b.width / 2;
+  await page.mouse.move(x, 300); await page.mouse.down(); await page.mouse.move(x - 100, 320, { steps: 5 }); await page.mouse.up();
+  expect(await wide()).toBe(532);
+  await page.mouse.move(x - 300, 320);
+  expect(await wide()).toBe(532);
+  await page.reload();
+  expect(await wide()).toBe(532);
+  await line.press('ArrowRight');
+  expect(await wide()).toBe(508);
+  await line.press('End');
+  expect((await page.locator('canvas').boundingBox())!.width).toBe(360);
+  await line.dblclick();
+  expect(await wide()).toBe(432);
+});
+
 test('a wave never runs and moves along the same axis', async ({ page }) => {
   await page.getByRole('button', { name: 'Add operation' }).click();
   await page.getByRole('button', { name: /^Wave/ }).click();
@@ -83,15 +126,18 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: 'Add operation' }).click();
     await page.getByRole('button', { name: /^Twist/ }).click();
     await expect(page.getByRole('button', { name: /^Twist: / })).toBeVisible();
+    const slice = page.locator('.slice'), rest = (await slice.boundingBox())!.y;
     await pull(90);
     await expect.poll(top).toBeLessThan(80);
+    expect((await slice.boundingBox())!.y).toBe(rest); // the sheet covers it
     await pull(900);
     await expect.poll(top).toBeGreaterThan(820);
   });
 });
 
 test('downloads a printable STL', async ({ page }) => {
-  await page.getByLabel('Detail').selectOption('0.5 mm');
+  await page.getByRole('combobox', { name: 'Detail' }).click();
+  await page.getByRole('option', { name: '0.5 mm' }).click();
   const wait = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download STL' }).click();
   const file = readFileSync(await (await wait).path());
