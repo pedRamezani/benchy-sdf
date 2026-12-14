@@ -5,6 +5,8 @@ export interface FieldData {
   dim: Vec3; B: number; origin: Vec3; size: number; count: number;
   /** Distances as half floats, ready for the GPU. */
   bricks: Uint16Array;
+  /** What 1 mm on the boat corresponds to on this model, see unitFor() in ops.ts. */
+  unit: number;
   variants: Record<Model, Variant>;
 }
 
@@ -73,7 +75,7 @@ export function parse(buf: ArrayBuffer): FieldData {
   }));
   unpack(new Int8Array(parts[0]), new Int16Array(parts[1]), bricks, [count, M, M, M], half, true, head);
   for (const v of Object.values<any>(variants)) v.coarse = halves(v.coarse, unit);
-  return { dim, B, origin, size, count, bricks: halves(bricks, unit), variants: variants as FieldData['variants'] };
+  return { dim, B, origin, size, count, bricks: halves(bricks, unit), unit: 1, variants: variants as FieldData['variants'] };
 }
 
 export async function load(): Promise<FieldData> {

@@ -17,7 +17,7 @@ const PAIRS: Record<number, number[]> = { 3: [0, 1, 2, 3], 5: [0, 2, 3, 1], 9: [
  */
 export function mesh({ values, dim: [nx, ny, nz], start, voxel }: Grid): Mesh {
   const at = new Map<number, number>(), pos: number[] = [], tri: number[] = [], eps = voxel * 1e-3;
-  const value = (n: number) => { const v = values[n]; return Math.abs(v) < eps ? eps : v; };
+  const value = (n: number) => { const v = values[n]; return Math.abs(v) < eps ? (v < 0 || Object.is(v, -0) ? -eps : eps) : v; };
   const step = [0, 1, nx, nx + 1, nx * ny, nx * ny + 1, nx * ny + nx, nx * ny + nx + 1];
   const vertex = (cube: number, a: number, b: number) => {
     const lo = Math.min(a, b), hi = Math.max(a, b), n = cube + step[lo], key = n * 8 + (hi ^ lo);

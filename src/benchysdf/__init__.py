@@ -6,6 +6,8 @@
     b.stretch(z=1.5).twist(1.0).inflate(0.5)    # chain operations
     b.save("out.3mf")
 
+`load("part.stl")` gives the same for any other closed model.
+
 There are two kinds of field, and `.exact` tells you which one you hold:
 
 * MeshSDF (exact=True): true Euclidean distance everywhere. Rigid motions, stretch, twist, bend,
@@ -16,10 +18,16 @@ There are two kinds of field, and `.exact` tells you which one you hold:
 
 from __future__ import annotations
 
+import ctypes as _C
+import os as _os
+import warnings as _warnings
 from pathlib import Path as _FilePath
 
 import numpy as np
 
+from benchysdf._native import core as _core
+from benchysdf._native import i64 as _i64
+from benchysdf._native import ptr as _ptr
 from benchysdf.path import Path
 from benchysdf.sdf import SDF, BakedSDF, Field, MeshSDF
 from benchysdf.shapes import box, cylinder, sphere, torus
@@ -34,6 +42,7 @@ __all__ = [
     "benchy_baked",
     "box",
     "cylinder",
+    "load",
     "sphere",
     "torus",
 ]
@@ -58,3 +67,33 @@ def benchy(*, text: bool = True, filled: bool = False) -> MeshSDF:
 def benchy_baked(*, text: bool = True, filled: bool = False) -> BakedSDF:
     """The fast approximate 3DBenchy SDF, with the same options as benchy(). Takes a few seconds to prepare."""
     return benchy(text=text, filled=filled).bake()
+
+
+def load(path: str | _os.PathLike[str], *, on_bed: bool = True) -> MeshSDF:
+    """The exact SDF of any closed STL, binary or ASCII, with its numbers read as mm.
+
+    Small holes are closed and triangles facing the wrong way are turned, with a warning. A file that is
+    an open surface raises ValueError. Parts may overlap: the sign and the distances outside are right,
+    but distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()`
+    measures the fused outer surface instead.
+
+    Args:
+        path: the .stl file.
+        on_bed: centre the part on the z axis with its lowest point at z = 0, which is where the
+            operations expect it. False keeps the coordinates of the file.
+    """
+    data = np.fromfile(path, np.uint8)
+    solid = _C.c_void_p(_core.stl_read(_ptr(data), _i64(len(data)), _C.c_int32(on_bed)))
+    try:
+        if error := _core.stl_error(solid).decode():
+            raise ValueError(f"{_os.fspath(path)}: {error}")
+        info = np.empty(11)
+        _core.stl_info(solid, _ptr(info))
+        V, F = np.empty((int(info[0]), 3)), np.empty((int(info[1]), 3), np.int32)
+        _core.stl_copy(solid, _ptr(V), _ptr(F))
+    finally:
+        _core.stl_free(solid)
+    holes, flipped = int(info[2]), int(info[3])
+    if holes or flipped:
+        _warnings.warn(f"repaired the mesh: {holes} holes closed, {flipped} triangles turned", stacklevel=2)
+    return MeshSDF(V, F)

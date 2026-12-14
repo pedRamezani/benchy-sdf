@@ -5,6 +5,8 @@ import { field, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
 
 export interface Camera { az: number; el: number; zoom: number }
 export interface Slice { on: boolean; axis: number; at: number }
+/** Half the size of the model, for the camera. */
+const reach = (b: Box) => 0.93 * Math.hypot(...b.lo.map((x, i) => b.hi[i] - x)) / 2;
 type Program = { id: WebGLProgram; at: Record<string, WebGLUniformLocation | null> };
 
 export class Renderer {
@@ -15,13 +17,28 @@ export class Renderer {
   private samplerKey = '';
   private model?: Model;
   private bounds!: Box;
+  private data!: FieldData;
+  private textures: WebGLTexture[] = [];
 
-  constructor(private canvas: HTMLCanvasElement, private data: FieldData) {
+  constructor(private canvas: HTMLCanvasElement, data: FieldData) {
     const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
     if (!gl) throw new Error('this browser has no WebGL2');
     this.gl = gl;
     gl.bindVertexArray(gl.createVertexArray());
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, NODES, MAX_OPS * 3);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    this.load(data);
+  }
+
+  /** Replace the model with another one. */
+  load(data: FieldData) {
+    const gl = this.gl;
+    this.textures.forEach((t) => gl.deleteTexture(t));
+    for (const p of [this.view, this.sampler]) if (p) gl.deleteProgram(p.id); // they hold the old grid's numbers
+    this.textures = []; this.view = this.sampler = this.model = undefined; this.data = data;
     const { B, count, dim: [x, y, z] } = data, M = B + 1, per = Math.ceil(Math.cbrt(count));
     this.texture(0, gl.R16F, per * M, per * M, per * M, gl.LINEAR);
     // One upload per layer of bricks: tens of thousands of small ones can stall a phone.
@@ -38,10 +55,6 @@ export class Renderer {
     }
     this.texture(1, gl.R16F, 2 * z + 1, 2 * y + 1, 2 * x + 1, gl.LINEAR);
     this.texture(2, gl.R32I, z, y, x, gl.NEAREST);
-    gl.activeTexture(gl.TEXTURE5);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, NODES, MAX_OPS * 3);
-    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     this.use('original');
     const error = gl.getError();
     if (error || gl.isContextLost()) throw new Error(`the GPU did not accept the distance field (${error || 'context lost'})`);
@@ -71,7 +84,9 @@ export class Renderer {
   private texture(unit: number, format: number, w: number, h: number, d: number, filter: number) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_3D, gl.createTexture());
+    const t = gl.createTexture();
+    this.textures.push(t);
+    gl.bindTexture(gl.TEXTURE_3D, t);
     gl.texStorage3D(gl.TEXTURE_3D, 1, format, w, h, d);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
@@ -96,7 +111,7 @@ export class Renderer {
     gl.useProgram(id);
     const d = this.data;
     gl.uniform1i(at.atlas, 0); gl.uniform1i(at.coarse, 1); gl.uniform1i(at.index, 2); gl.uniform1i(at.paths, 5);
-    gl.uniform3iv(at.dim, d.dim); gl.uniform3fv(at.origin, d.origin); gl.uniform1f(at.size, d.size);
+    gl.uniform3iv(at.dim, d.dim); gl.uniform3fv(at.origin, d.origin); gl.uniform1f(at.size, d.size); gl.uniform1f(at.unit, d.unit);
     gl.uniform1i(at.B, d.B); gl.uniform1i(at.perRow, Math.ceil(Math.cbrt(d.count)));
     return { id, at };
   }
@@ -127,8 +142,8 @@ export class Renderer {
     const w = Math.max(1, Math.round(canvas.clientWidth * s)), h = Math.max(1, Math.round(canvas.clientHeight * s));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const { at, id } = this.view, box = boxes(this.bounds, ops).at(-1)!;
-    const center = box.lo.map((x, i) => (x + box.hi[i]) / 2), radius = Math.hypot(...box.lo.map((x, i) => box.hi[i] - x)) / 2 + 1;
-    const { az, el } = cam, dist = cam.zoom * 38.4 * 3.9;
+    const center = box.lo.map((x, i) => (x + box.hi[i]) / 2), radius = Math.hypot(...box.lo.map((x, i) => box.hi[i] - x)) / 2 + this.data.unit;
+    const { az, el } = cam, dist = cam.zoom * reach(this.bounds) * 3.9;
     const f = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)], r = [-Math.sin(az), Math.cos(az), 0];
     const u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

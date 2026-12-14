@@ -25,6 +25,8 @@ dependencies = ["numpy>=1.26", "scikit-image>=0.22"]
 [dependency-groups]
 # STEP -> mesh, only for tools/build_data.py. Pinned: the tessellation depends on the kernel version.
 cad = ["cadquery-ocp==8.0.1.1.0 ; python_version >= '3.11'"]
+# C++ -> WebAssembly, only for tools/build_wasm.py.
+wasm = ["ziglang==0.17.1"]
 dev = [
     "pytest>=9.0.2",
     "pre-commit>=4.5.1",
@@ -52,7 +54,7 @@ include = ["src", "tests", "hatch_build.py", "README.md", "LICENSE"]
 
 [tool.uv]
 # Recompile the native core whenever its source changes.
-cache-keys = [{ file = "pyproject.toml" }, { file = "hatch_build.py" }, { file = "src/benchysdf/_core.cpp" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "hatch_build.py" }, { file = "src/benchysdf/_core.cpp" }, { file = "src/benchysdf/_stl.h" }]
 
 [tool.deptry.package_module_name_map]
 cadquery-ocp = "OCP"

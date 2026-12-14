@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { approximate, type Box, boxes, create, GROUPS, isNumber, lines, MAX_OPS, type Model, MODELS, modelWith, type Op, OPS, start } from '../lib/ops';
+  import { approximate, type Box, boxes, create, GROUPS, isNumber, lines, MAX_OPS, type Model, MODELS, modelWith, type Op, OPS, params, source, stem } from '../lib/ops';
   import { tick } from 'svelte';
   import Control from './Control.svelte';
   import Icon from './Icon.svelte';
 
-  let { ops, base, model = $bindable(), remember }: { ops: Op[]; base: Box; model: Model; remember: () => void } = $props();
+  let { ops, base, unit, file, opening, model = $bindable(), remember, onopen, onclose }: { ops: Op[]; base: Box; unit: number; /** Name of the person's own model, if one is open. */ file?: string; opening: boolean; model: Model; remember: () => void; onopen: (f: File) => void; onclose: () => void } = $props();
 
   let open = $state<Op | undefined>();
   let adding = $state(false);
@@ -12,10 +12,10 @@
   const before = $derived(boxes(base, ops));
   const rough = $derived(approximate(ops));
 
-  let list = $state<HTMLElement>();
+  let list = $state<HTMLElement>(), picker = $state<HTMLInputElement>();
   async function add(id: string) {
     remember();
-    ops.push(create(id));
+    ops.push(create(id, {}, unit));
     open = ops.at(-1);
     adding = false;
     // Bring its controls into view. Not scrollIntoView(): that would also move the page around the panel.
@@ -34,12 +34,19 @@
 </script>
 
 <div class="program">
-  <code class="line dim">from benchysdf import benchy</code>
+  <code class="line dim">from benchysdf import {file === undefined ? 'benchy' : 'load'}</code>
   <code class="line dim">shape = (</code>
-  <code class="line indent">{start(model)}</code>
+  <code class="line indent">{source(model, file)}</code>
   <div class="options">
+    {#if file === undefined}
     <label><input type="checkbox" name="text" checked={MODELS[model].text} onchange={(e) => { remember(); model = modelWith(e.currentTarget.checked, MODELS[model].filled); }} />Lettering</label>
     <label><input type="checkbox" name="filled" checked={MODELS[model].filled} onchange={(e) => { remember(); model = modelWith(MODELS[model].text, e.currentTarget.checked); }} />Filled solid</label>
+    {:else}
+      <button type="button" class="btn" disabled={opening} onclick={onclose}>Back to Benchy</button>
+    {/if}
+    <!-- No `accept`: phones do not know .stl and would grey the files out. -->
+    <input bind:this={picker} type="file" name="stl" hidden aria-label="STL file" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) onopen(f); }} />
+    <button type="button" class="btn" disabled={opening} onclick={() => picker!.click()}>Open STL</button>
   </div>
   <ol bind:this={list}>
     {#each ops as op, i (op)}
@@ -57,7 +64,7 @@
         {#if open === op}
           <div class="controls" onpointerdowncapture={remember} onkeydowncapture={(e) => { if (!e.repeat && e.key.length > 1 && e.key !== 'Tab' && e.key !== 'Shift') remember(); }}>
             <p class="hint">{def.hint}</p>
-            {#each def.params as param (param.key)}
+            {#each params(op.id, unit) as param (param.key)}
               <Control {param} value={op.values[param.key]} id="op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
             {/each}
             {#if def.warn?.(op.values, before[i])}<p class="hint" role="status">{def.warn(op.values, before[i])}</p>{/if}
@@ -85,7 +92,7 @@
     <Icon name={adding ? 'remove' : 'add'} />{adding ? 'Close the list' : ops.length >= MAX_OPS ? `Limit of ${MAX_OPS} reached` : 'Add operation'}
   </button>
   <code class="line dim">)</code>
-  <code class="line dim">shape.save("benchy.3mf")</code>
+  <code class="line dim">shape.save({JSON.stringify(stem(file) + '.3mf')})</code>
 </div>
 
 <style>
@@ -95,7 +102,7 @@
   .line { display: block; padding: var(--space-2xs) var(--space-md); color: var(--color-ink); }
   .dim { color: var(--color-muted); }
   .indent { padding-left: calc(var(--space-md) + var(--space-lg)); }
-  .options { display: flex; gap: var(--space-lg); padding: 0 var(--space-md) var(--space-2xs) calc(var(--space-md) + var(--space-lg)); font-size: var(--text-sm); color: var(--color-ink-2); }
+  .options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-md); padding: 0 var(--space-md) var(--space-xs) calc(var(--space-md) + var(--space-lg)); font-size: var(--text-sm); color: var(--color-ink-2); }
   .options label { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 36px; cursor: pointer; }
   .options input { width: 18px; height: 18px; margin: 0; }
   ol > li { border-block: 1px solid transparent; }

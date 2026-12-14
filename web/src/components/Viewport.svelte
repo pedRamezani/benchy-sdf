@@ -3,7 +3,7 @@
   import type { Model, Op } from '../lib/ops';
   import type { Camera, Renderer, Slice } from '../lib/renderer';
 
-  let { renderer, model, ops, slice, covered, onfail, canvas = $bindable() }: { renderer?: Renderer; model: Model; ops: Op[]; slice: Slice; covered: number; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
+  let { renderer, subject, model, ops, slice, covered, onfail, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; ops: Op[]; slice: Slice; covered: number; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
 
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
   let settle: ReturnType<typeof setTimeout>, pinch = 0;
@@ -36,6 +36,7 @@
   }
   $effect(() => {
     if (!renderer) return;
+    void subject;
     void JSON.stringify([model, ops, cam, slice, covered]);
     redraw();
   });
@@ -81,7 +82,7 @@
   {@attach wheel}
   tabindex="0"
   role="img"
-  aria-label="The boat. Drag or use the arrow keys to turn it, scroll or press plus and minus to zoom."
+  aria-label="The model. Drag or use the arrow keys to turn it, scroll or press plus and minus to zoom."
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}

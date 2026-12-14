@@ -12,8 +12,9 @@ if not _PATH.exists():
     raise ImportError("The native core is missing. Reinstall with `uv sync --reinstall-package benchysdf`.")
 
 core = C.CDLL(str(_PATH))
-core.mesh_new.restype = C.c_void_p
-for _name in ("mesh_free", "mesh_query", "mesh_brute", "brick_sample"):
+core.mesh_new.restype = core.stl_read.restype = C.c_void_p
+core.stl_error.restype = C.c_char_p
+for _name in ("stl_free", "stl_info", "stl_copy", "mesh_free", "mesh_query", "mesh_brute", "brick_sample"):
     getattr(core, _name).restype = None
 
 i64 = C.c_int64

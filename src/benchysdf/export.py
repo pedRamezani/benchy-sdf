@@ -53,7 +53,8 @@ def save(path: str | Path, V: np.ndarray, F: np.ndarray) -> dict:
     writers = {".stl": stl_bytes, ".3mf": threemf_bytes}
     if path.suffix.lower() not in writers:
         raise ValueError(f"cannot write {path.suffix or 'a file without extension'}; use .stl or .3mf")
-    _mesh.check_closed(F)
+    # A loaded file may have surfaces that share an edge. It is still closed, so slicers know what is inside.
+    _mesh.check_closed(F, manifold=False)
     path.write_bytes(writers[path.suffix.lower()](V, F))
     return {
         "path": str(path),

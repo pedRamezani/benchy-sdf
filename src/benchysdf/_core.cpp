@@ -9,9 +9,13 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <thread>
 #include <unordered_map>
 #include <vector>
+#ifndef __wasm__
+#include <thread>
+#endif
+
+#include "_stl.h"
 
 namespace {
 struct V3 { double x, y, z; };
@@ -63,10 +67,20 @@ struct Node {                 // child < 0 encodes a leaf: ~child = first triang
 };
 
 struct Far { V3 n, c; double r2; };  // area vector, centroid, and squared radius beyond which a dipole will do
+// Adds up angles given as (x, y) with one atan2 in the end: multiplies them as complex numbers and counts full turns.
+struct Turn {
+  double x = 1, y = 0; int full = 0;
+  void add(double u, double v) {
+    double a = x * u - y * v, b = x * v + y * u;
+    if (y >= 0 && v >= 0 && b < 0) full++; else if (y < 0 && v < 0 && b >= 0) full--;
+    double l = std::abs(a) + std::abs(b); if (l > 0) { x = a / l; y = b / l; }
+  }
+  double sum() const { return std::atan2(y, x) + 2 * M_PI * full; }
+};
 // Solid angle of a triangle / 2 (van Oosterom & Strackee 1983).
-inline double solid(const Tri& t, V3 q) {
+inline void solid(const Tri& t, V3 q, Turn& sum) {
   V3 a = t.a - q, b = t.b - q, c = t.c - q; double la = len(a), lb = len(b), lc = len(c);
-  return std::atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb);
+  sum.add(la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb, dot(a, cross(b, c)));
 }
 
 struct Mesh {
@@ -178,37 +192,40 @@ struct Mesh {
       }
       g.c = area > 0 ? g.c * (1 / area) : n ? tris[s].a : V3{};
       for (int k = s; k < s + n; k++) for (V3 p : {tris[k].a, tris[k].b, tris[k].c}) g.r2 = std::max(g.r2, dot(p - g.c, p - g.c));
-      g.r2 *= 2.3 * 2.3; far_[i] = g;
+      g.r2 *= 2 * 2; far_[i] = g;
     }
     range = {}; orig = std::move(idx); tb = {}; cen = {}; bin = {};
   }
 
   double winding_number(V3 q) const {
-    int st[256], top = 0; double w = 0; st[top++] = 0;
+    int st[256], top = 0; double w = 0; Turn near; st[top++] = 0;
     while (top) {
       int id = st[--top]; const Node& N = nodes[id];
       for (int i = 0; i < 4; i++) {
         if (!N.child[i] && !N.count[i]) continue;
         const Far& g = far_[id * 4 + i]; V3 d = g.c - q; double d2 = dot(d, d);
         if (d2 > g.r2) w += dot(g.n, d) / (2 * d2 * std::sqrt(d2));
-        else if (N.count[i]) for (int k = ~N.child[i], e = k + N.count[i]; k < e; k++) w += solid(tris[k], q);
+        else if (N.count[i]) for (int k = ~N.child[i], e = k + N.count[i]; k < e; k++) solid(tris[k], q, near);
         else st[top++] = N.child[i];
       }
     }
-    return w / (2 * M_PI);
+    return (w + near.sum()) / (2 * M_PI);
   }
 
-  // bound2: a known upper bound on the squared distance.
-  double query(V3 p, double bound2, V3& cp, V3& n, int32_t& face) const {
+  // near: a triangle, in BVH order, that is probably close. The search then only looks for closer ones.
+  // slack: the result may be this many times the true distance, 1 for exact. 1.02 is up to three times faster.
+  double query(V3 p, int32_t& near, V3& cp, V3& n, double slack) const {
+    const double s2 = slack * slack;
     struct Item { double d; int32_t c, k; } st[256]; int top = 0;
-    double best = bound2; int bt = -1, reg = 0;
+    int bt = near, reg = 0; cp = closest(tris[bt], p, reg);
+    double best = dot(p - cp, p - cp); if (!(best < INF)) best = INF;  // a triangle without area gives NaN
     st[top++] = {0, 0, 0};
     while (top) {
-      Item it = st[--top]; if (it.d > best) continue;
+      Item it = st[--top]; if (it.d * s2 > best) continue;
       if (it.k) {
         for (int i = ~it.c, e = i + it.k; i < e; i++) {
           int r; V3 q = closest(tris[i], p, r), d = p - q; double d2 = dot(d, d);
-          if (d2 < best || (bt < 0 && d2 <= best)) { best = d2; bt = i; reg = r; cp = q; }
+          if (d2 < best) { best = d2; bt = i; reg = r; cp = q; }
         }
         continue;
       }
@@ -218,18 +235,20 @@ struct Mesh {
         double g = std::max(std::max(N.lo[a][i] - q[a], q[a] - N.hi[a][i]), 0.0); d2[i] += g * g;
       }
       int base = top;  // push far-to-near so the nearest child is popped first
-      for (int i = 0; i < 4; i++) if ((N.child[i] || N.count[i]) && d2[i] <= best) {
+      for (int i = 0; i < 4; i++) if ((N.child[i] || N.count[i]) && d2[i] * s2 < best) {
         Item x{d2[i], N.child[i], N.count[i]}; int j = top++;
         while (j > base && st[j - 1].d < x.d) { st[j] = st[j - 1]; j--; }
         st[j] = x;
       }
     }
-    if (bt < 0) return query(p, INF, cp, n, face);  // bound was too tight from rounding
-    n = nrm[bt].n[reg]; face = orig[bt];
+    n = nrm[bt].n[reg]; near = bt;
     return best;
   }
 };
 
+#ifdef __wasm__  // the web app starts several workers instead
+template <class F> void parallel(int64_t n, int64_t, F fn) { fn(int64_t(0), n); }
+#else
 template <class F> void parallel(int64_t n, int64_t grain, F fn) {
   int nt = std::max(1, (int)std::thread::hardware_concurrency());
   if (n <= grain) { fn(int64_t(0), n); return; }
@@ -237,6 +256,14 @@ template <class F> void parallel(int64_t n, int64_t grain, F fn) {
   auto work = [&] { for (int64_t s; (s = next.fetch_add(grain)) < n;) fn(s, std::min(n, s + grain)); };
   for (int i = 1; i < nt; i++) th.emplace_back(work);
   work(); for (auto& t : th) t.join();
+}
+#endif
+
+// Half floats, which is what the GPU takes.
+inline uint16_t half(double x) {
+  float f = (float)std::min(std::abs(x), 65000.0); uint32_t b; std::memcpy(&b, &f, 4);
+  int e = int(b >> 23) - 112; uint32_t h = e > 0 ? ((uint32_t(e) << 23 | (b & 0x7fffff)) + 0x1000) >> 13 : (uint32_t)std::lround(f * 16777216.f);
+  return uint16_t(h | (x < 0 ? 0x8000 : 0));
 }
 }  // namespace
 
@@ -248,21 +275,61 @@ void mesh_free(void* m) { delete (Mesh*)m; }
 void mesh_query(const void* mp, const double* p, int64_t n, double* dist, double* grad, int32_t* face) {
   const Mesh& m = *(const Mesh*)mp;
   parallel(n, 2048, [&](int64_t s, int64_t e) {
-    V3 prev{}; double pd = INF, ps = 1;
+    V3 prev{}; double pd = INF, ps = 1; int32_t near = 0;
     for (int64_t i = s; i < e; i++) {
-      V3 q{p[3 * i], p[3 * i + 1], p[3 * i + 2]}, cp{}, nn{}; int32_t f = -1;
-      // Distance is 1-Lipschitz, so the previous query bounds this one.
-      double b = pd + len(q - prev); b *= 1 + 1e-9;
-      double d = std::sqrt(m.query(q, b * b, cp, nn, f));
+      V3 q{p[3 * i], p[3 * i + 1], p[3 * i + 2]}, cp{}, nn{};
+      double d = std::sqrt(m.query(q, near, cp, nn, 1));
       V3 g = q - cp; // Closer to the previous point than the surface was: no crossing in between, same sign.
       double sg = !m.winding ? (dot(g, nn) < 0 ? -1 : 1)
                 : len(q - prev) < pd * (1 - 1e-9) && i > s ? ps : m.winding_number(q) > 0.5 ? -1 : 1;
       ps = sg;
       dist[i] = sg * d; prev = q; pd = d;
       if (grad) { V3 u = d > 1e-9 ? g * (sg / d) : nn; grad[3 * i] = u.x; grad[3 * i + 1] = u.y; grad[3 * i + 2] = u.z; }
-      if (face) face[i] = f;
+      if (face) face[i] = m.orig[near];
     }
   });
+}
+
+// An STL file as a closed mesh; see _stl.h. Free the result with stl_free.
+void* stl_read(const uint8_t* data, int64_t size, int32_t on_bed) { return new stl::Solid(stl::read(data, size, on_bed)); }
+void stl_free(void* s) { delete (stl::Solid*)s; }
+const char* stl_error(const void* s) { return ((const stl::Solid*)s)->error.c_str(); }
+// vertices, triangles, holes closed, triangles turned round, area, lower corner, upper corner
+void stl_info(const void* sp, double* out) {
+  const stl::Solid& s = *(const stl::Solid*)sp; double v[5] = {double(s.V.size() / 3), double(s.F.size() / 3), double(s.holes), double(s.flipped), s.area};
+  std::copy(v, v + 5, out); std::copy(s.lo, s.lo + 3, out + 5); std::copy(s.hi, s.hi + 3, out + 8);
+}
+void stl_copy(const void* sp, double* v, int32_t* f) { const stl::Solid& s = *(const stl::Solid*)sp; std::copy(s.V.begin(), s.V.end(), v); std::copy(s.F.begin(), s.F.end(), f); }
+void* stl_mesh(const void* sp) { const stl::Solid& s = *(const stl::Solid*)sp; return new Mesh(s.V.data(), s.V.size() / 3, s.F.data(), s.F.size() / 3, true); }
+
+// Half-float distances on n blocks of dim nodes. at: first node of each block in steps from origin.
+// Order is [block][x][y][z]. For the preview: up to 2% too large.
+void mesh_blocks(const void* mesh, const double* origin, double step, const int32_t* at, int64_t n, const int32_t* dim, uint16_t* out) {
+  const Mesh& m = *(const Mesh*)mesh; const double slack = 1.02; const int ny = dim[1], nz = dim[2], count = dim[0] * ny * nz;
+  std::vector<double> d(count); std::vector<V3> away(count); std::vector<int8_t> side(count); std::vector<int32_t> order(count);
+  for (int64_t b = 0; b < n; b++, at += 3, out += count) {
+    auto place = [&](int x, int y, int z) { return V3{origin[0] + step * (at[0] + x), origin[1] + step * (at[1] + y), origin[2] + step * (at[2] + z)}; };
+    int32_t near = 0;
+    for (int x = 0; x < dim[0]; x++) for (int j = 0; j < ny; j++) for (int k = 0; k < nz; k++) {
+      int y = x & 1 ? ny - 1 - j : j, z = j & 1 ? nz - 1 - k : k, i = (x * ny + y) * nz + z;  // back and forth, so each point is next to the last one
+      V3 q = place(x, y, z), cp, nn; d[i] = std::sqrt(m.query(q, near, cp, nn, slack)); away[i] = unit(q - cp); order[i] = i;
+    }
+    // Inside or outside costs far more than the distance, so ask rarely: a node shares the side of any other
+    // that is farther from the surface than from this node. Try the neighbours, then straight away from the surface.
+    std::sort(order.begin(), order.end(), [&](int32_t i, int32_t j) { return d[i] > d[j]; }); std::fill(side.begin(), side.end(), 0);
+    for (int32_t i : order) {
+      const int x = i / nz / ny, y = i / nz % ny, z = i % nz;
+      auto share = [&](int u, int v, int w) {
+        if (x + u < 0 || x + u >= dim[0] || y + v < 0 || y + v >= ny || z + w < 0 || z + w >= nz) return;
+        int32_t o = ((x + u) * ny + y + v) * nz + z + w;
+        if (side[o] && step * std::sqrt(double(u * u + v * v + w * w)) < d[o] / slack * (1 - 1e-9)) side[i] = side[o];
+      };
+      for (int k = -1; k <= 1 && !side[i]; k += 2) { share(0, 0, k); if (!side[i]) share(0, k, 0); if (!side[i]) share(k, 0, 0); }
+      for (int k = 1; k <= 8 && !side[i]; k++) share(dim[0] > 1 ? (int)std::lround(k * away[i].x) : 0, (int)std::lround(k * away[i].y), (int)std::lround(k * away[i].z));
+      if (!side[i]) side[i] = m.winding_number(place(x, y, z)) > 0.5 ? -1 : 1;
+      out[i] = half(side[i] * d[i]);
+    }
+  }
 }
 
 // Reference implementation for tests: brute-force distance, sign from the exact winding number.
@@ -270,12 +337,12 @@ void mesh_brute(const void* mp, const double* p, int64_t n, double* dist, double
   const Mesh& m = *(const Mesh*)mp;
   parallel(n, 8, [&](int64_t s, int64_t e) {
     for (int64_t i = s; i < e; i++) {
-      V3 q{p[3 * i], p[3 * i + 1], p[3 * i + 2]}; double best = INF, w = 0;
+      V3 q{p[3 * i], p[3 * i + 1], p[3 * i + 2]}; double best = INF; Turn sum;
       for (const Tri& t : m.tris) {
         int r; V3 d = q - closest(t, q, r); best = std::min(best, dot(d, d));
-        w += solid(t, q);
+        solid(t, q, sum);
       }
-      w /= 2 * M_PI; wind[i] = w; dist[i] = (w > 0.5 ? -1 : 1) * std::sqrt(best);
+      double w = sum.sum() / (2 * M_PI); wind[i] = w; dist[i] = (w > 0.5 ? -1 : 1) * std::sqrt(best);
     }
   });
 }

@@ -450,8 +450,9 @@ class SDF:
         g: np.ndarray = np.pad(g, (0, 1), mode="edge")
         for (i, j, k), b in zip(active * B, self._blocks(origin, size, active, B), strict=True):
             g[i : i + B + 1, j : j + B + 1, k : k + B + 1] = b
-        # Nodes exactly on the surface give zero-area triangles; nudge them off it.
-        g[np.abs(g) < 1e-4 * voxel] = 1e-4 * voxel
+        # Nodes exactly on the surface give zero-area triangles; nudge them off it. The sign stays, also that
+        # of -0: a node can sit on a wall hidden inside overlapping parts.
+        g = np.where(np.abs(g) < 1e-4 * voxel, np.copysign(1e-4 * voxel, g), g)
         if not (g < 0).any():
             raise ValueError(f"nothing left at voxel={voxel}: the solid is empty or thinner than the grid")
         V, F, _, _ = marching_cubes(g, 0.0)
@@ -522,7 +523,7 @@ class MeshSDF(SDF):
         self.F = np.ascontiguousarray(F, np.int32)
         if not np.isfinite(self.V).all():
             raise ValueError("mesh has non-finite vertices")
-        _mesh.check_closed(self.F)
+        _mesh.check_closed(self.F, manifold=not robust)
         self.bounds = np.array([self.V.min(0), self.V.max(0)])
         self.robust = robust
         self._h = C.c_void_p(

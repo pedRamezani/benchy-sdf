@@ -7,7 +7,9 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - `npm run build` writes `viewer.html` at the repo root with the data embedded, so it opens without a server. `npm run dev` fetches `public/benchy.bin` instead.
 - Values from the URL end up in printed Python. `decode()` in `share.ts` must keep clamping numbers and checking choices against `OPS`.
 
-- The models share one brick atlas; `Renderer.use()` swaps only the coarse grid and the brick index.
+- `open.ts` turns a person's STL into the same brick data in a few workers, each running the C++ core (`solid.ts`, `core.wasm`). The file never leaves the device and is not part of the URL.
+- Lengths in `OPS` are written for the boat. `params(id, unit)` and `resize(ops, unit)` scale them to the open model, so use those and not `OPS[id].params` for anything a person sees.
+- The boat's variants share one brick atlas; `Renderer.use()` swaps only the coarse grid and the brick index.
 - `Viewport.svelte` picks the resolution from the time the GPU took for the last picture. Keep that in mind before adding cost to `map()`: phones run this too.
 
 ## Tests

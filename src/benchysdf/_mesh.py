@@ -5,13 +5,16 @@ from __future__ import annotations
 import numpy as np
 
 
-def check_closed(F: np.ndarray) -> None:
-    """Raise unless every directed edge appears once and is matched by its reverse."""
+def check_closed(F: np.ndarray, manifold: bool = True) -> None:
+    """Raise unless every directed edge appears once and is matched by its reverse.
+
+    manifold=False lets surfaces share an edge, as long as it is used equally often in both directions.
+    """
     F = np.asarray(F, np.int64)
     e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
     n = F.max() + 1
     a, b = np.sort(e[:, 0] * n + e[:, 1]), np.sort(e[:, 1] * n + e[:, 0])
-    if (a[1:] == a[:-1]).any() or not np.array_equal(a, b):
+    if (manifold and (a[1:] == a[:-1]).any()) or not np.array_equal(a, b):
         raise ValueError("mesh is not a closed, consistently oriented manifold")
 
 

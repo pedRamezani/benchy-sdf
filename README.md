@@ -46,6 +46,18 @@ b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your o
 
 They combine, and `benchy_baked()` takes the same options. Both are edits of the CAD solid, so the result is as exact as the original.
 
+## Your own STL
+
+```python
+from benchysdf import load
+
+load("part.stl").twist(1.5).save("twisted.3mf")
+```
+
+In the viewer, press **Open STL** or drop a file on the page. It is measured on your device and not uploaded. Both read the file with the same code: small holes are closed, flipped triangles are turned, and an open surface is refused. Numbers count as mm.
+
+Parts may overlap, but then distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()` fuses them.
+
 ## How it works
 
 Warping the input of an SDF gives wrong distances, so deformations here move the surface and rebuild the field.

@@ -40,6 +40,10 @@ web-test: ## Type check and test the web app, including shader against Python
 data: ## Re-bake the field and the web data from the stored mesh
 	@uv run python tools/build_data.py
 
+.PHONY: wasm
+wasm: ## Recompile the C++ core for the web app
+	@uv run --group wasm python tools/build_wasm.py
+
 .PHONY: fixtures
 fixtures: ## Re-run Python for the shader parity tests
 	@uv run python tools/make_fixtures.py

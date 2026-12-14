@@ -38,6 +38,26 @@ const num = (key: string, label: string, min: number, max: number, step: number,
   ({ key, label, min, max, step, value, unit });
 const pick = (key: string, label: string, options: string[], value = options[0]): ChoiceParam => ({ key, label, options, value });
 
+/**
+ * How many times larger than the boat a model is, as 1, 2 or 5 times a power of ten. Every length a control
+ * offers is multiplied by it, so the ranges suit a ring as well as a vase.
+ */
+export function unitFor(b: Box): number {
+  const x = Math.hypot(...b.lo.map((l, i) => b.hi[i] - l)) / 82.6, p = 10 ** Math.floor(Math.log10(x)), m = x / p;
+  return tidy(p * (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10));
+}
+const tidy = (x: number) => Number(x.toPrecision(9));
+const factor = (p: Param, unit: number) => (!isNumber(p) ? 1 : p.unit === ' mm' ? unit : p.unit === '°/mm' ? 1 / unit : 1);
+/** The controls of an operation for a model of that size. */
+export const params = (id: string, unit = 1): Param[] => OPS[id].params.map((p) => {
+  const f = factor(p, unit);
+  return f === 1 || !isNumber(p) ? p : { ...p, min: tidy(p.min * f), max: tidy(p.max * f), step: tidy(p.step * f), value: tidy(p.value * f) };
+});
+/** Operations meant for the boat, resized. */
+export const resize = (ops: Op[], unit: number): Op[] => ops.map((op) => ({
+  ...op, values: Object.fromEntries(OPS[op.id].params.map((p) => [p.key, isNumber(p) ? tidy((op.values[p.key] as number) * factor(p, unit)) : op.values[p.key]]))
+}));
+
 export const isNumber = (p: Param): p is NumberParam => 'min' in p;
 export const AXES = ['x', 'y', 'z'];
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -103,7 +123,7 @@ export const OPS: Record<string, OpDef> = {
     distorts: true
   },
   wave: {
-    label: 'Wave', group: 'Deform', hint: 'Make the whole boat wavy along one axis',
+    label: 'Wave', group: 'Deform', hint: 'Make the whole shape wavy along one axis',
     params: [
       { ...pick('along', 'Runs along', AXES, 'x'), not: 'toward' }, { ...pick('toward', 'Moves', AXES, 'z'), not: 'along' },
       num('amplitude', 'Height', 0, 15, 0.1, 3), num('wavelength', 'Length', 8, 120, 0.5, 30), num('phase', 'Shift', 0, 360, 5, 0, '°')
@@ -119,14 +139,14 @@ export const OPS: Record<string, OpDef> = {
     distorts: true
   },
   follow: {
-    label: 'Follow a path', group: 'Deform', hint: 'Curve the length of the boat along a path, set at three points from stern to bow',
+    label: 'Follow a path', group: 'Deform', hint: 'Curve the length along a path, set at three points from back to front',
     params: [
-      num('y1', 'Side, 1/3', -40, 40, 0.5, 3), num('y2', 'Side, 2/3', -40, 40, 0.5, 10), num('y3', 'Side, bow', -40, 40, 0.5, 22),
-      num('z1', 'Up, 1/3', -40, 40, 0.5, 0), num('z2', 'Up, 2/3', -40, 40, 0.5, 2), num('z3', 'Up, bow', -40, 40, 0.5, 6)
+      num('y1', 'Side, 1/3', -40, 40, 0.5, 3), num('y2', 'Side, 2/3', -40, 40, 0.5, 10), num('y3', 'Side, end', -40, 40, 0.5, 22),
+      num('z1', 'Up, 1/3', -40, 40, 0.5, 0), num('z2', 'Up, 2/3', -40, 40, 0.5, 2), num('z3', 'Up, end', -40, 40, 0.5, 6)
     ],
     python: (v, b) => `.follow([${stations(v, b).map(tuple).join(', ')}], span=(${span(b, 0).join(', ')}))`,
     path: stations,
-    warn: (v, b) => folds(path(stations(v, b)), [b.lo[1], b.hi[1]], [b.lo[2], b.hi[2]]) ? 'This bend is tighter than the boat, so it folds into itself on the inside.' : undefined,
+    warn: (v, b) => folds(path(stations(v, b)), [b.lo[1], b.hi[1]], [b.lo[2], b.hi[2]]) ? 'This bend is tighter than the shape is wide, so it folds into itself on the inside.' : undefined,
     uniforms: (v, b) => [...span(b, 0), path(stations(v, b)).length],
     // A point can belong to several spots on the path, one wherever the line to it is square to the path.
     // Each shows as a sign change between stations, is found by false position, and counts.
@@ -243,7 +263,7 @@ export const OPS: Record<string, OpDef> = {
     }
   },
   sweep: {
-    label: 'Sweep', group: 'Cut and fold', hint: 'Drag the boat along a path and keep everything it passes through',
+    label: 'Sweep', group: 'Cut and fold', hint: 'Drag the shape along a path and keep everything it passes through',
     params: [
       num('x', 'End forward', 5, 80, 0.5, 40), num('y', 'End side', -60, 60, 0.5, 0), num('z', 'End up', -60, 60, 0.5, 15),
       num('vx', 'Via forward', -60, 60, 0.5, 20), num('vy', 'Via side', -60, 60, 0.5, 10), num('vz', 'Via up', -60, 60, 0.5, 0)
@@ -326,8 +346,8 @@ export const start = (model: Model) =>
 export const GROUPS = ['Deform', 'Offset', 'Cut and fold', 'Place'] as const;
 export const MAX_OPS = 12;
 
-export const create = (id: string, values: Values = {}): Op =>
-  ({ id, on: true, values: { ...Object.fromEntries(OPS[id].params.map((p) => [p.key, p.value])), ...values } });
+export const create = (id: string, values: Values = {}, unit = 1): Op =>
+  ({ id, on: true, values: { ...Object.fromEntries(params(id, unit).map((p) => [p.key, p.value])), ...values } });
 
 /** The bounding box in front of every operation, then the final one. Switched-off operations change nothing. */
 export function boxes(base: Box, ops: Op[]): Box[] {
@@ -341,9 +361,13 @@ export function lines(base: Box, ops: Op[]): string[] {
   return ops.map((op, i) => OPS[op.id].python(op.values, b[i]));
 }
 
-export function python(base: Box, ops: Op[], model: Model = 'original'): string {
+/** The first line of the program: one of the boats, or a file of one's own. */
+export const source = (model: Model, file?: string) => (file === undefined ? start(model) : `load(${JSON.stringify(file)})`);
+export const stem = (file?: string) => (file === undefined ? 'benchy' : `${file.replace(/\.stl$/i, '')}-sdf`);
+
+export function python(base: Box, ops: Op[], model: Model = 'original', file?: string): string {
   const body = lines(base, ops).map((l, i) => (ops[i].on ? `    ${l}` : `    # ${l}`));
-  return ['from benchysdf import benchy', '', 'shape = (', `    ${start(model)}`, ...body, ')', 'shape.save("benchy.3mf")', ''].join('\n');
+  return [`from benchysdf import ${file === undefined ? 'benchy' : 'load'}`, '', 'shape = (', `    ${source(model, file)}`, ...body, ')', `shape.save(${JSON.stringify(stem(file) + '.3mf')})`, ''].join('\n');
 }
 
 /** Operations whose preview is only approximate because they measure distance in an already warped shape. */

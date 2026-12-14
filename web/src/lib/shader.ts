@@ -9,7 +9,7 @@ const HEAD = `#version 300 es
 #define NODES ${NODES}
 precision highp float; precision highp int; precision highp sampler3D; precision highp isampler3D; precision highp sampler2D;
 uniform sampler3D atlas, coarse; uniform isampler3D index;
-uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float size; uniform float u[96]; uniform sampler2D paths;
+uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float size, unit; uniform float u[96]; uniform sampler2D paths;
 
 // Singular value of a shear of the given strength: how much it can shorten a distance.
 float shear(float h) { return 2. / (h + sqrt(h * h + 4.)); }
@@ -39,12 +39,12 @@ float f0(vec3 p) {
 `;
 
 // First-order distance: value over gradient length. Good near the surface, which is where it is read.
-// One-sided slopes, longer than a voxel: anything else vanishes in the middle of a thin wall.
+// One-sided slopes, longer than a voxel (an eighth of `size`): anything else vanishes in the middle of a thin wall.
 const correction = (name: string, f: string) => `float ${name}(vec3 p) {
-  float d = ${f}(p); if (abs(d) > 6.) return d;
-  vec2 e = vec2(.15, 0);
+  float d = ${f}(p); if (abs(d) > 6. * size) return d;
+  vec2 e = vec2(.15 * size, 0);
   vec3 g = max(abs(vec3(${f}(p + e.xyy), ${f}(p + e.yxy), ${f}(p + e.yyx)) - d), abs(vec3(${f}(p - e.xyy), ${f}(p - e.yxy), ${f}(p - e.yyx)) - d));
-  return d / clamp(length(g) / .15, .2, 1.);
+  return d / clamp(length(g) / e.x, .2, 1.);
 }
 `;
 
@@ -91,7 +91,7 @@ vec3 grad(vec3 p, float e) {
   vec2 h = vec2(e, -e);
   return (h.xyy * map(p + h.xyy) + h.yyx * map(p + h.yyx) + h.yxy * map(p + h.yxy) + h.xxx * map(p + h.xxx)) / (4. * e * e);
 }
-// Slice plane: one contour per mm, pale inside the solid and dark outside, the surface in lime. w is the pixel size in mm.
+// Slice plane: one contour per mm (or 2, 5, 10... on a larger model), pale inside the solid and dark outside, the surface in lime. w is the pixel size in mm.
 vec3 contours(float d, float w) {
   vec3 c = d < 0. ? mix(vec3(.66, .74, .79), vec3(.36, .44, .5), clamp(-d / 5., 0., 1.)) : mix(vec3(.11, .17, .21), vec3(.05, .08, .1), clamp(d / 9., 0., 1.));
   float f = .5 - abs(fract(d) - .5);
@@ -110,16 +110,17 @@ void main() {
     float d = map(eye + rd * t); if (d < t * 2e-5 + 1e-4) { hit = true; break; } t += max(d * .8, t * 2e-5);
   }
   if (hit) {
-    vec3 p = eye + rd * t, n = normalize(grad(p, max(.07, t * .0003)));
-    float ao = 0., s = 1.; for (int i = 1; i <= 4; i++) { float h = .6 * float(i); ao += (h - map(p + n * h)) * s; s *= .6; } ao = clamp(1. - .35 * ao, .25, 1.);
+    vec3 p = eye + rd * t, n = normalize(grad(p, max(.07 * size, t * .0003)));
+    float ao = 0., s = 1.; for (int i = 1; i <= 4; i++) { float h = .6 * float(i) * unit; ao += (h - map(p + n * h)) / unit * s; s *= .6; } ao = clamp(1. - .35 * ao, .25, 1.);
     vec3 L = normalize(cam * vec3(-.5, .8, .7)); float dif = max(dot(n, L), 0.), sky = .5 + .5 * n.z;
     vec3 c = mix(vec3(.46, .55, .62), vec3(.86, .91, .93), smoothstep(-.6, .6, (p.z - center.z) / radius)) * (dif * .85 + sky * .28 * ao + .12 * ao) + pow(max(dot(n, normalize(L - rd)), 0.), 40.) * .12;
     col = vec4(pow(c, vec3(.85)), 1);
   }
   if (axis >= 0 && tp > 0.) {
     vec3 pp = eye + rd * tp; float raw = map(pp), d = raw;
-    if (distorted && abs(raw) < 9.) d /= clamp(length(grad(pp, .25)), .2, 1.);
-    if (d < 9. && length(pp - center) < radius + 9.) { float a = raw < 0. ? 1. : .6; col = mix(col, vec4(contours(d, tp * .7 / min(res.x, res.y - res.z)), 1), a); }
+    if (distorted && abs(raw) < 9. * unit) d /= clamp(length(grad(pp, .25 * unit)), .2, 1.);
+    d /= unit;
+    if (d < 9. && length(pp - center) < radius + 9. * unit) { float a = raw < 0. ? 1. : .6; col = mix(col, vec4(contours(d, tp * .7 / min(res.x, res.y - res.z) / unit), 1), a); }
   }
   frag = col;
 }`;

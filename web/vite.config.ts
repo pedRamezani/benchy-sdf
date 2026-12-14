@@ -21,6 +21,7 @@ function standalone(): Plugin {
 }
 
 export default defineConfig({
+  assetsInclude: ['**/*.wasm'],
   plugins: [svelte(), viteSingleFile(), standalone()],
   build: { copyPublicDir: false, chunkSizeWarningLimit: 1e6 },
   test: { include: ['tests/*.test.ts'] }

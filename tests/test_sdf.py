@@ -341,3 +341,130 @@ def test_open_mesh_rejected(b):
     with pytest.raises(ValueError):
         MeshSDF(b.V, b.F[1:])
     check_closed(b.F)
+
+
+# --- load() ----------------------------------------------------------------------------------------
+def cube_triangles(size=20.0, at=(0, 0, 0)):
+    p = np.array([[i & 1, i >> 1 & 1, i >> 2] for i in range(8)], float) * size + at
+    f = [
+        [0, 2, 3],
+        [0, 3, 1],
+        [4, 5, 7],
+        [4, 7, 6],
+        [0, 1, 5],
+        [0, 5, 4],
+        [2, 6, 7],
+        [2, 7, 3],
+        [0, 4, 6],
+        [0, 6, 2],
+        [1, 3, 7],
+        [1, 7, 5],
+    ]
+    return p[np.array(f)]
+
+
+def write_stl(path, t):
+    rec = np.zeros(len(t), np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    rec["v"] = t
+    path.write_bytes(b"solid but binary".ljust(80) + np.uint32(len(t)).tobytes() + rec.tobytes())
+    return path
+
+
+INSIDE = np.array([[0, 0, 10.0], [5, -5, 3], [9, 9, 19]])
+OUTSIDE = np.array([[0, 0, 21.0], [15, 0, 10], [13, 14, 10]])
+
+
+def check_cube(s):
+    np.testing.assert_allclose(s.bounds, [[-10, -10, 0], [10, 10, 20]], atol=1e-4)
+    np.testing.assert_allclose(s(INSIDE), [-10, -3, -1], atol=1e-4)
+    np.testing.assert_allclose(s(OUTSIDE), [1, 5, 5], atol=1e-4)
+    assert s.volume == pytest.approx(8000, rel=1e-5)
+
+
+def test_load_binary_and_ascii(tmp_path):
+    t = cube_triangles(at=(100, 50, 7))
+    path = write_stl(tmp_path / "a.stl", t)
+    check_cube(benchysdf.load(path))
+    np.testing.assert_allclose(benchysdf.load(path, on_bed=False).bounds, [[100, 50, 7], [120, 70, 27]])
+    lines = ["solid x"]
+    for f in t:
+        lines += [
+            "facet normal 0 0 0",
+            "outer loop",
+            *("vertex " + " ".join(f"{x:.6e}" for x in v) for v in f),
+            "endloop",
+            "endfacet",
+        ]
+    (tmp_path / "b.stl").write_text("\n".join([*lines, "endsolid x"]))
+    check_cube(benchysdf.load(tmp_path / "b.stl"))
+
+
+def test_load_reads_back_what_save_wrote(b, tmp_path):
+    b.save(tmp_path / "boat.stl")
+    again = benchysdf.load(tmp_path / "boat.stl")
+    p = np.random.default_rng(0).uniform(again.bounds[0] - 5, again.bounds[1] + 5, (5000, 3))
+    shift = [*b.bounds.mean(0)[:2], b.bounds[0][2]]
+    np.testing.assert_allclose(again(p), b(p + shift), atol=1e-4)
+
+
+@pytest.mark.parametrize("what", ["hole", "flipped", "inside out", "copies", "gap", "split edge"])
+def test_load_repairs(tmp_path, what):
+    t = cube_triangles()
+    warns = what in ("hole", "flipped")
+    if what == "hole":
+        t = t[1:]
+    elif what == "flipped":
+        t[[2, 7]] = t[[2, 7]][:, ::-1]
+    elif what == "inside out":
+        t = t[:, ::-1]
+    elif what == "copies":
+        t = np.concatenate([t, t[:2], t[3:4], t[3:4, ::-1], t[3:4]])
+    elif what == "gap":
+        t[5] += 5e-5
+    else:  # one of two neighbours is cut at the middle of their common edge
+        a, m, c = t[0], t[0][[0, 1]].mean(0), t[0][2]
+        t = np.concatenate([t[1:], [[a[0], m, c], [m, a[1], c]]])
+    path = write_stl(tmp_path / "a.stl", t)
+    if warns:
+        with pytest.warns(UserWarning, match="repaired the mesh"):
+            check_cube(benchysdf.load(path))
+    else:
+        check_cube(benchysdf.load(path))
+
+
+def test_load_overlapping_and_touching_parts(tmp_path):
+    two = np.concatenate([cube_triangles(), cube_triangles(at=(10, 0, 0)), cube_triangles(at=(30, 20, 0))])
+    s = benchysdf.load(write_stl(tmp_path / "a.stl", two), on_bed=False)
+    assert (s([[5, 5, 5], [15, 5, 5], [25, 5, 5], [40, 30, 5]]) < 0).all()
+    assert (s([[-1, 5, 5], [31, 5, 5], [20, 30, 5]]) > 0).all()
+    # The hidden walls at x = 10 and x = 20 go away when it is measured again.
+    assert s([15, 10, 10]) == pytest.approx(-5)
+    assert s.inflate(0).redistance(0.5)([15, 5, 10]) == pytest.approx(-5, abs=0.1)
+    assert s.inflate(0).redistance(0.5)([19, 10, 10]) == pytest.approx(-10, abs=0.5)
+    s.twist(2).save(tmp_path / "b.stl")
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b"", "not an STL"),
+        (b"hello", "not an STL"),
+        (b"solid x\nvertex 1 2\nvertex nope", "damaged"),
+        (cube_triangles()[4:], "open surface"),
+        (cube_triangles() * [1, 1, 0], "no volume"),
+        (cube_triangles() * np.nan, "damaged"),
+    ],
+)
+def test_load_refuses(tmp_path, data, message):
+    path = tmp_path / "a.stl"
+    path.write_bytes(data) if isinstance(data, bytes) else write_stl(path, data)
+    with pytest.raises(ValueError, match=message):
+        benchysdf.load(path)
+
+
+def test_load_original_stl_matches_the_cad_model(b, tmp_path):
+    s = benchysdf.load(pathlib.Path(__file__).parent.parent / "3dbenchy.stl")
+    p = np.random.default_rng(1).uniform(s.bounds[0] - 5, s.bounds[1] + 5, (5000, 3))
+    np.testing.assert_allclose(s(p), b(p + [*b.bounds.mean(0)[:2], 0]), atol=0.03)
+    for name in ("a.stl", "a.3mf"):
+        assert s.stretch(z=1.5).save(tmp_path / name)["size_mm"][2] == 72

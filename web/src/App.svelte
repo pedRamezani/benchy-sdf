@@ -5,21 +5,25 @@
   import Program from './components/Program.svelte';
   import Select from './components/Select.svelte';
   import Viewport from './components/Viewport.svelte';
-  import { load, type Variant } from './lib/data';
+  import { type FieldData, load } from './lib/data';
   import type { Stats } from './lib/mesher';
   import MeshWorker from './lib/mesher.worker?worker&inline';
-  import { AXES, type Box, type Model, type Op, python } from './lib/ops';
+  import { open, type Opened } from './lib/open';
+  import { AXES, type Box, type Model, type Op, python, resize, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
 
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state.raw<Renderer>();
-  let variants = $state.raw<Record<Model, Variant>>();
+  let boat = $state.raw<FieldData>();
+  // The person's own model, while one is open. It is never uploaded and is not part of the URL.
+  let own = $state.raw<Opened>();
+  const unit = $derived(own?.data.unit ?? 1);
   const linked = decode(location.hash);
   let model = $state<Model>(linked.model);
   let ops = $state<Op[]>(linked.ops);
-  const base = $derived<Box>(variants?.[model].bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
+  const base = $derived<Box>((own ? own.data.variants.original : boat?.variants[model])?.bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
   let history = $state.raw<string[]>([]);
@@ -36,10 +40,9 @@
   async function begin() {
     failed = '';
     try {
-      const data = await load();
-      variants = data.variants;
+      boat ??= await load();
       stage = 'sending it to the GPU';
-      renderer = new Renderer(canvas!, data);
+      renderer = new Renderer(canvas!, own?.data ?? boat);
       stage = 'drawing';
       if (import.meta.env.DEV) (window as any).benchy = { renderer };
     } catch (e) { fail(e); }
@@ -103,6 +106,7 @@
 
   // The URL always describes the shape on screen.
   $effect(() => {
+    if (own) return;
     const hash = encode({ model, ops });
     if (hash !== location.hash) window.history.replaceState(null, '', hash || location.pathname + location.search);
   });
@@ -117,17 +121,41 @@
     while (last !== undefined && last === encode({ model, ops })) { history = history.slice(0, -1); last = history.at(-1); }
     if (last === undefined) return;
     history = history.slice(0, -1);
-    show(decode(last));
+    show(decode(last, unit));
   }
   // Which example the operations are right now; undefined once they were changed. Follows undo and links too.
   const same = (a: Op[], b: Op[]) => encode({ model: 'original', ops: a }) === encode({ model: 'original', ops: b });
-  const loaded = $derived(ops.length ? Object.keys(EXAMPLES).find((name) => same(EXAMPLES[name], ops)) : '');
-  function example(name: string) { remember(); ops = structuredClone(EXAMPLES[name] ?? []); }
+  const loaded = $derived(ops.length ? Object.keys(EXAMPLES).find((name) => same(resize(EXAMPLES[name], unit), ops)) : '');
+  function example(name: string) { remember(); ops = resize(EXAMPLES[name] ?? [], unit); }
+
+  let opening = $state<number>();
+  // The boat as it was, for the way back.
+  let parked: Shape | undefined;
+  async function openFile(file: File) {
+    if (!renderer || opening !== undefined || busy) return;
+    opening = 0; note = '';
+    try {
+      const got = await open(file, matchMedia('(pointer: coarse)').matches, (t) => (opening = t));
+      if (!own) parked = { model, ops: $state.snapshot(ops) as Op[] };
+      renderer.load(got.data);
+      own = got; ops = []; history = []; slice = { ...slice, at: 0 };
+      const { info, seconds } = got, size = info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))).join(' × ');
+      const fixed = [info.holes && `${info.holes} ${info.holes > 1 ? 'holes' : 'hole'} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
+      note = `${size} mm, ${info.triangles.toLocaleString('en')} triangles${fixed && `, ${fixed}`}, read in ${seconds.toFixed(1)} s`;
+    } catch (e) { note = `${file.name} could not be opened: ${e instanceof Error ? e.message : e}.`; }
+    opening = undefined;
+  }
+  function closeFile() {
+    if (!own || !boat) return;
+    renderer?.load(boat);
+    own = undefined; note = ''; history = []; slice = { ...slice, at: 0 };
+    show(parked ?? { model: 'original', ops: [] });
+  }
   function keys(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z' && !(e.target as HTMLElement).matches('input[type=number]')) { e.preventDefault(); undo(); }
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(python(base, ops, model)); copied = 'Copied'; }
+    try { await navigator.clipboard.writeText(python(base, ops, model, own?.name)); copied = 'Copied'; }
     catch { copied = 'The browser blocked copying'; }
     setTimeout(() => (copied = ''), 2000);
   }
@@ -136,7 +164,7 @@
     if (!renderer || busy) return;
     busy = 0.01; note = '';
     try {
-      const grid = (renderer.use(model), await renderer.grid($state.snapshot(ops) as Op[], detail, (t) => (busy = t * 0.6)));
+      const grid = (renderer.use(model), await renderer.grid($state.snapshot(ops) as Op[], detail * unit, (t) => (busy = t * 0.6)));
       busy = 0.7;
       const { file, stats } = await new Promise<{ file: ArrayBuffer; stats: Stats }>((ok, no) => {
         const w = new MeshWorker();
@@ -145,20 +173,20 @@
         w.postMessage(grid, [grid.values.buffer]);
       });
       if (!stats.triangles) throw new Error('nothing is left of the shape');
-      await save('benchy.stl', new Blob([file], { type: 'model/stl' }));
+      await save(`${stem(own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
       note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${stats.triangles.toLocaleString('en')} triangles`;
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : e}`; }
     busy = 0;
   }
 </script>
 
-<svelte:window onkeydown={keys} onhashchange={() => show(decode(location.hash))} bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window onkeydown={keys} onhashchange={() => { closeFile(); show(decode(location.hash)); }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) openFile(f); }} bind:innerWidth={width} bind:innerHeight={height} />
 
 {#snippet examples()}
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
 {/snippet}
 {#snippet details()}
-  <Select label="Detail" value={detail} options={[0.5, 0.3, 0.2].map((mm) => ({ value: mm, label: `${mm} mm` }))} onchange={(mm) => (detail = mm)} />
+  <Select label="Detail" value={detail} options={[0.5, 0.3, 0.2].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (detail = mm)} />
 {/snippet}
 
 <div class="shell" class:phone style:--shown="{shown.current}px" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
@@ -176,18 +204,18 @@
 
   <main>
     <section class="stage" aria-label="Preview">
-      <Viewport {renderer} {model} {ops} {slice} {covered} onfail={fail} bind:canvas />
+      <Viewport {renderer} subject={own} {model} {ops} {slice} {covered} onfail={fail} bind:canvas />
       {#if failed}
         <p class="state" role="alert">The preview stopped while {failed}. The Python on this page still works.</p>
       {:else if !renderer}
         <p class="state" role="status">Unpacking the distance field</p>
       {/if}
-      <p class="note" role="status">{note}</p>
+      <p class="note" role="status">{opening === undefined ? note : `Measuring the distance field, ${Math.round(opening * 100)}%`}</p>
       <div class="slice ticks" class:on={slice.on} inert={phone && stop === 2}>
           <label class="toggle"><input type="checkbox" name="slice" bind:checked={slice.on} />Slice</label>
           {#if slice.on}
             <Select label="Across" hideLabel value={slice.axis} options={AXES.map((axis, i) => ({ value: i, label: axis }))} onchange={(i) => (slice.axis = i)} />
-            <input type="range" name="slice-at" aria-label="Slice position in mm" min="-60" max="90" step="0.1" bind:value={slice.at} />
+            <input type="range" name="slice-at" aria-label="Slice position in mm" min={-60 * unit} max={90 * unit} step={0.1 * unit} bind:value={slice.at} />
             <output>{slice.at.toFixed(1)} mm</output>
           {/if}
         </div>
@@ -217,7 +245,7 @@
       </div>
       <div class="scroll" inert={phone && stop === 0}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
-        <Program {ops} {base} bind:model {remember} />
+        <Program {ops} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model {remember} onopen={openFile} onclose={closeFile} />
       </div>
     </section>
   </main>

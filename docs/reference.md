@@ -2,7 +2,7 @@
 
 ::: benchysdf
     options:
-      members: [benchy, benchy_baked]
+      members: [benchy, benchy_baked, load]
 
 ## Fields
 
