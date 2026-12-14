@@ -48,8 +48,9 @@ float f0(vec3 p) {
 
 // First-order distance: value over gradient length. Good near the surface, which is where it is read.
 // One-sided slopes, longer than a voxel (an eighth of `size`): anything else vanishes in the middle of a thin wall.
-const correction = (name: string, f: string) => `float ${name}(vec3 p) {
-  float d = ${f}(p); if (abs(d) > 6. * size) return d;
+// `reach` is how far from the surface the values still count, in mm. Stopping short of it leaves a ledge.
+const correction = (name: string, f: string, reach: string) => `float ${name}(vec3 p) {
+  float d = ${f}(p); if (abs(d) > max(6. * size, ${reach})) return d;
   vec2 e = vec2(.15 * size, 0);
   vec3 g = max(abs(vec3(${f}(p + e.xyy), ${f}(p + e.yxy), ${f}(p + e.yyx)) - d), abs(vec3(${f}(p - e.xyy), ${f}(p - e.yxy), ${f}(p - e.yyx)) - d));
   return d / clamp(length(g) / e.x, .2, 1.);
@@ -60,9 +61,9 @@ const correction = (name: string, f: string) => `float ${name}(vec3 p) {
 export function field(p: Plan): string {
   let src = HEAD, corrections = 0;
   const u = (slot: number) => (i: number) => `u[${slot * 2 + (i >> 2)}].${'xyzw'[i & 3]}`;
-  const correct = (f: string, wanted: boolean) => {
+  const correct = (f: string, wanted: boolean, reach: string) => {
     if (!wanted || corrections++ >= MAX_CORRECTIONS) return f;
-    src += correction(`n${corrections}`, f);
+    src += correction(`n${corrections}`, f, reach);
     return `n${corrections}`;
   };
   // Functions come before the ones that call them, so a nested pipe is written out first.
@@ -71,8 +72,10 @@ export function field(p: Plan): string {
     if (p.source.id !== 'model') src += `float ${(f = `s${p.slot}`)}(vec3 p) { ${SHAPES[p.source.id].glsl(u(p.slot))} }\n`;
     for (const { op, slot, other, rough } of p.stages) {
       if (!op.on) continue;
-      const g = other ? correct(pipe(other), rough[1]) : '';
-      f = correct(f, rough[0]);
+      // On the blended surface neither shape is further away than 1.25 times the seam.
+      const reach = other ? `1.3 * ${u(slot)(0)}` : '0.';
+      const g = other ? correct(pipe(other), rough[1], reach) : '';
+      f = correct(f, rough[0], reach);
       src += `float f${slot}(vec3 p) { ${OPS[op.id].glsl(f, u(slot), slot, g)} }\n`;
       f = `f${slot}`;
     }

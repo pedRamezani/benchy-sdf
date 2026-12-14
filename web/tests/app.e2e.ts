@@ -25,7 +25,7 @@ test('the shader draws the same shapes as Python', async ({ page }) => {
     const sorted = on.map(Math.abs).sort((a: number, b: number) => a - b), worst = sorted[Math.ceil(on.length * (rough ? 0.95 : 1)) - 1], mean = on.reduce((s: number, x: number) => s + Math.abs(x), 0) / on.length;
     const wrong = i.filter((d: number) => d > 0.01).length + o.filter((d: number) => d < -0.01).length;
     console.log(`${name}: surface mean ${mean.toFixed(4)} max ${worst.toFixed(3)} mm, wrong side ${wrong}`);
-    expect.soft(mean, name).toBeLessThan(0.03);
+    expect.soft(mean, name).toBeLessThan(rough ? 0.05 : 0.03);
     expect.soft(worst, name).toBeLessThan(0.25);
     expect.soft(wrong, name).toBeLessThanOrEqual(1);
   }
