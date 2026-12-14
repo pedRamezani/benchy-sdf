@@ -14,6 +14,8 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - `handles.ts` finds every pipe and Move operation that can be dragged and follows its centre through the later operations with `map` from `OPS`. A drag solves for the coordinates that put the dot under the pointer, on the screen, so it needs no inverse of the operations. `camera.ts` is the one place that knows where a point lands on the screen.
 - The boat's variants share one brick atlas; `Renderer.use()` swaps only the coarse grid and the brick index.
 - Away from the surface the model is a coarse grid, read as a cubic spline (`wide()` in `shader.ts`, weights from `spline()` in `data.ts`). Straight interpolation shows as stairs as soon as a wide seam or an offset puts the surface there. It is compiled in only if an operation `measures()` distances.
+- While a ray is away from the surface, `rushed` lets `map()` answer with a cheap distance that is never too long. An operation whose result does not grow with its input must say so with `way` in `ops.ts`.
+- `touch-action` does nothing on parts of an SVG: set it on the HTML element around them, and test drags with real touch events.
 - Once the view rests, `Viewport.svelte` averages eight pictures, each shifted by part of a pixel, for smooth edges. Anything new stops that after the current picture.
 - `Viewport.svelte` picks the resolution from the time the GPU took for the last picture. Keep that in mind before adding cost to `map()`: phones run this too.
 

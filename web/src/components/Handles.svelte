@@ -160,10 +160,11 @@
 </div>
 
 <style>
-  .handles { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+  /* Browsers ignore touch-action on the parts of an SVG, and a phone then takes a drag for scrolling. */
+  .handles { position: absolute; inset: 0; overflow: clip; pointer-events: none; touch-action: none; }
   svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   path { fill: none; }
-  .part { pointer-events: auto; cursor: grab; touch-action: none; }
+  .part { pointer-events: auto; cursor: grab; }
   .grip { stroke: transparent; stroke-width: 24; stroke-linecap: round; pointer-events: stroke; }
   .grip.ring { stroke-width: 16; }
   .edge { stroke: var(--color-paper); stroke-width: 6; }

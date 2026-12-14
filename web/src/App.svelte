@@ -93,6 +93,14 @@
   }
   const covered = $derived(phone ? Math.min(shown.current, stops[1]) : 0);
 
+  // A phone brings a field into view when its keyboard opens, but not the next one tapped while it is open.
+  // That one goes where the last one was.
+  function focused(e: FocusEvent & { currentTarget: HTMLElement }) {
+    const number = 'input[type=number]', now = e.target as HTMLElement, was = e.relatedTarget as HTMLElement | null;
+    if (!phone || !now.matches(number) || !was?.matches(number)) return;
+    e.currentTarget.scrollBy({ top: now.getBoundingClientRect().top - was.getBoundingClientRect().top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }
+
   // Elsewhere the two sit side by side and the line between them can be dragged.
   const PANEL = 432, LEAST = 320, KEPT = 'benchysdf-panel';
   let wish = $state(PANEL);
@@ -283,7 +291,7 @@
         {/if}
         <button type="button" class="btn" onclick={copy}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
-      <div class="scroll" inert={phone && stop === 0}>
+      <div class="scroll" inert={phone && stop === 0} onfocusin={focused}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
         <Program {pipe} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
       </div>
@@ -346,6 +354,8 @@
   .phone .head { gap: var(--space-md); height: var(--head); padding-block: 0; }
   .phone h2 { flex: 1; max-width: none; height: 100%; }
   .phone .scroll { padding-bottom: calc(var(--full) - var(--shown)); scrollbar-gutter: auto; }
+  /* Room for the last field to move up, see focused(). */
+  .phone .scroll:has(:global(input[type='number']:focus)) { padding-bottom: calc(var(--full) - var(--shown) + 45dvh); }
   .grip { position: relative; width: 100%; height: 100%; padding: var(--space-sm) 0 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; touch-action: none; cursor: grab; }
   .grip:focus-visible { outline-offset: -2px; }
   /* The bar that says "pull me", centred on the sheet rather than on the button. */

@@ -36,6 +36,8 @@ interface OpDef {
   warn?: (v: any, box: Box) => string | undefined;
   /** Reads true distances from its input, so a distorted input has to be corrected first. */
   needsDistance?: boolean | ((v: any) => boolean);
+  /** What a larger distance does to the result, for the shape and for a second one: 1 larger, -1 smaller, 0 either. 1 if missing. */
+  way?: [number, number];
   /** Takes a second shape. The value is where it appears at first, in a part of this box. */
   joins?: { id: string; at: (b: Box) => Vec3 };
   /** Returns values smaller than the true distance. */
@@ -106,7 +108,7 @@ const join = (label: string, hint: string, joins: OpDef['joins'], sign: [string,
   python: (v) => (v.smooth ? `smooth=${v.smooth},` : ''),
   uniforms: (v) => [v.smooth],
   glsl: (f, u, _, g) => `float a = ${f}(p), b = ${sign[0]}${g}(p), k = ${u(0)}; return ${sign[1]}(a, b) ${sign[2]} soft(a, b, k);`,
-  box, needsDistance: (v) => v.smooth > 0
+  box, needsDistance: (v) => v.smooth > 0, way: [1, sign[0] ? -1 : 1]
 });
 
 export const OPS: Record<string, OpDef> = {
@@ -182,11 +184,12 @@ export const OPS: Record<string, OpDef> = {
     // Each shows as a sign change between stations, is found by false position, and counts.
     glsl: (f, u, row) => `vec3 X, T, U; const float N = 24.; float L = ${u(2)}, w = ${u(1)} - ${u(0)}, best = 1e9, prev = 0.;
       for (float i = 0.; i <= N + 1.; i++) {
-        float t = min(i, N) / N; along(${row}, t, X, T, U); float g = dot(p - X, T);
+        int node = int(min(i, N) * float(NODES - 1) / N); float t = float(node) / float(NODES - 1), g = ahead(${row}, node, p);
         float was = prev; prev = g; bool first = i == 0., last = i > N;
         if (first ? g > 0. : last ? was <= 0. : was * g > 0. || was == 0.) continue;
+        along(${row}, t, X, T, U);
         if (!first && !last) {
-          float a = (i - 1.) / N, b = t, ga = was, gb = g;
+          float a = float(int((i - 1.) * float(NODES - 1) / N)) / float(NODES - 1), b = t, ga = was, gb = g;
           for (int k = 0; k < 8; k++) {
             t = mix(a, b, ga / (ga - gb)); along(${row}, t, X, T, U); float m = dot(p - X, T);
             if (abs(m) < 1e-4) break;
@@ -252,7 +255,7 @@ export const OPS: Record<string, OpDef> = {
     python: (v) => `.shell(${v.thickness})`,
     uniforms: (v) => [v.thickness / 2],
     glsl: (f, u) => `return abs(${f}(p)) - ${u(0)};`,
-    box: (b, v) => grow(b, v.thickness / 2), needsDistance: true
+    box: (b, v) => grow(b, v.thickness / 2), needsDistance: true, way: [0, 0]
   },
   hollow: {
     label: 'Hollow', group: 'Offset', hint: 'Empty the inside, keeping the outer surface',
@@ -260,7 +263,7 @@ export const OPS: Record<string, OpDef> = {
     python: (v) => `.hollow(${v.wall})`,
     uniforms: (v) => [v.wall],
     glsl: (f, u) => `float d = ${f}(p); return max(d, -(d + ${u(0)}));`,
-    box: (b) => b, needsDistance: true
+    box: (b) => b, needsDistance: true, way: [0, 0]
   },
   lattice: {
     label: 'Gyroid lattice', group: 'Offset', hint: 'Fill with a light, printable gyroid sheet',
@@ -271,7 +274,7 @@ export const OPS: Record<string, OpDef> = {
       float g = abs(dot(s, c.yzx)) / (1.7320508 * ${u(0)}) - ${u(1)};
       if (${u(2)} > 0.) g = min(g, -(d + ${u(2)}));
       return max(d, g);`,
-    box: (b) => b, needsDistance: true, distorts: true
+    box: (b) => b, needsDistance: true, way: [0, 0], distorts: true
   },
   ripple: {
     label: 'Ripple', group: 'Offset', hint: 'Cover the surface in bumps',

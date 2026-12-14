@@ -300,6 +300,48 @@ test.describe('on a phone', () => {
   });
 });
 
+test.describe('with a finger', () => {
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+
+  // Real touch events: the browser decides itself whether a drag is a scroll, and cancels it if so.
+  test('arms and rings follow to the end of the drag', async ({ page }) => {
+    await page.goto('/#' + encodeURIComponent(JSON.stringify([['union', {}, 1, [['sphere', { radius: 8 }], ['translate', { x: 0, y: 0, z: 30 }]]]])));
+    await page.reload();
+    await page.waitForFunction(() => (window as any).benchy);
+    const touch = await page.context().newCDPSession(page);
+    const drag = async (sel: string, dx: number, dy: number) => {
+      const b = (await page.locator(sel).boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, send = (type: any, k?: number) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: k === undefined ? [] : [{ x: x + dx * k, y: y + dy * k }] });
+      await send('touchStart', 0);
+      for (let i = 1; i <= 10; i++) { await send('touchMove', i / 10); await page.waitForTimeout(20); }
+      await send('touchEnd');
+    };
+    const shape = () => JSON.parse(decodeURIComponent(new URL(page.url()).hash.slice(1)))[0][3];
+    await page.getByRole('button', { name: 'Place Sphere' }).tap();
+    await drag('[data-arm=z] .tip', 0, -90);
+    await expect.poll(() => shape().at(-1)[1].z).toBeGreaterThan(40);
+    await page.getByRole('button', { name: 'Turn', exact: true }).tap();
+    await page.waitForTimeout(400);
+    await drag('[data-ring=z] text', 70, -10);
+    await expect.poll(() => shape()[1][1].degrees).toBeGreaterThan(25);
+  });
+
+  test('the next number field takes the place of the last one', async ({ page }) => {
+    await page.goto('/#' + encodeURIComponent(JSON.stringify([['follow', {}, 1]])));
+    await page.reload();
+    await page.waitForFunction(() => (window as any).benchy);
+    await page.getByRole('button', { name: 'Operations' }).click();
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: /^Follow a path: / }).tap();
+    const fields = page.locator('.controls input[type=number]'), top = async (i: number) => (await fields.nth(i).boundingBox())!.y;
+    await page.locator('.scroll').evaluate((n) => (n.scrollTop = 400)); // all of them in sight
+    expect(await top(0)).toBeLessThan(700);
+    await fields.first().tap();
+    const at = await top(0);
+    await fields.nth(1).tap();
+    await expect.poll(async () => Math.abs((await top(1)) - at)).toBeLessThan(2);
+  });
+});
+
 test('downloads a printable STL', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Detail' }).click();
   await page.getByRole('option', { name: '0.5 mm' }).click();
