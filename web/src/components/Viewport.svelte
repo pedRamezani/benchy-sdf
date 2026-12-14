@@ -1,11 +1,25 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Model, Pipe } from '../lib/ops';
-  import type { Camera, Renderer, Slice } from '../lib/renderer';
+  import { cubicOut } from 'svelte/easing';
+  import { Tween } from 'svelte/motion';
+  import { type Camera, middle } from '../lib/camera';
+  import { type Box, type Model, type Op, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
+  import type { Renderer, Slice } from '../lib/renderer';
+  import Handles from './Handles.svelte';
 
-  let { renderer, subject, model, pipe, slice, covered, onfail, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
+  let { renderer, subject, model, pipe, slice, covered, base, unit, selected = $bindable(), remember, onfail, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; base: Box; unit: number; /** What is open for editing. */ selected?: Op | Source; remember: () => void; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
 
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
+  let width = $state(0), height = $state(0);
+  // The middle of the picture stays put while a shape is dragged, or it would run along with it. Afterwards it catches up.
+  const center = $derived(middle(plan(base, pipe).box));
+  const aim = new Tween<Vec3 | undefined>(undefined, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320, easing: cubicOut });
+  function hold() { aim.set(aim.current ?? center, { duration: 0 }); }
+  async function release() {
+    const to = center;
+    await aim.set(to);
+    if (aim.target === to) aim.set(undefined, { duration: 0 });
+  }
   let settle: ReturnType<typeof setTimeout>, pinch = 0;
   const pointers = new Map<number, [number, number]>();
 
@@ -22,7 +36,7 @@
         wanted = undefined;
         await new Promise(requestAnimationFrame);
         renderer.use(model);
-        const compiled = renderer.draw(pipe, cam, slice, q, covered), ms = await renderer.finished();
+        const compiled = renderer.draw(pipe, cam, slice, q, covered, aim.current), ms = await renderer.finished();
         if (!compiled) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
       }
     } catch (e) { onfail(e); }
@@ -37,7 +51,7 @@
   $effect(() => {
     if (!renderer) return;
     void subject;
-    void JSON.stringify([model, pipe, cam, slice, covered]);
+    void JSON.stringify([model, pipe, cam, slice, covered, aim.current]);
     redraw();
   });
   onMount(() => {
@@ -77,6 +91,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions, a11y_no_interactive_element_to_noninteractive_role -->
+<div class="frame" bind:clientWidth={width} bind:clientHeight={height}>
 <canvas
   bind:this={canvas}
   {@attach wheel}
@@ -89,8 +104,13 @@
   onpointercancel={up}
   onkeydown={key}
 ></canvas>
+{#if renderer}
+  <Handles {base} {pipe} {unit} {cam} frame={{ width, height, covered }} aim={aim.current ?? center} bind:selected {remember} {hold} {release} />
+{/if}
+</div>
 
 <style>
+  .frame { position: absolute; inset: 0; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   canvas:active { cursor: grabbing; }
   canvas:focus-visible { outline-offset: -2px; }

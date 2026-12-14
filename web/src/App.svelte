@@ -9,7 +9,7 @@
   import type { Stats } from './lib/mesher';
   import MeshWorker from './lib/mesher.worker?worker&inline';
   import { open, type Opened } from './lib/open';
-  import { AXES, type Box, MODEL, type Model, type Pipe, python, resize, stem } from './lib/ops';
+  import { AXES, type Box, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
@@ -24,6 +24,8 @@
   let model = $state<Model>(linked.model);
   let pipe = $state<Pipe>({ source: linked.source, ops: linked.ops });
   const base = $derived<Box>((own ? own.data.variants.original : boat?.variants[model])?.bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
+  // The line of code that is open for editing, which is also what has arms in the preview.
+  let selected = $state<Op | Source>();
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
   let history = $state.raw<string[]>([]);
@@ -205,7 +207,7 @@
 
   <main>
     <section class="stage" aria-label="Preview">
-      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} onfail={fail} bind:canvas />
+      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} {base} {unit} bind:selected {remember} onfail={fail} bind:canvas />
       {#if failed}
         <p class="state" role="alert">The preview stopped while {failed}. The Python on this page still works.</p>
       {:else if !renderer}
@@ -246,7 +248,7 @@
       </div>
       <div class="scroll" inert={phone && stop === 0}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
-        <Program {pipe} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model {remember} onopen={openFile} onclose={closeFile} />
+        <Program {pipe} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
       </div>
     </section>
   </main>

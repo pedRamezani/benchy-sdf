@@ -29,7 +29,9 @@ interface OpDef {
   glsl: (f: string, u: (i: number) => string, row: number, g: string) => string;
   /** Points of a curve the GLSL can look up with along(row, t, ...). */
   path?: (v: any, box: Box) => Vec3[];
-  box: (b: Box, v: any, other: Box) => Box;
+  /** Where a point of the shape goes, for operations that move it. The box follows from it unless `box` knows a tighter one. */
+  map?: (v: any, box: Box) => ((p: Vec3) => Vec3) | undefined;
+  box?: (b: Box, v: any, other: Box) => Box;
   /** Something worth saying about these values, if anything. */
   warn?: (v: any, box: Box) => string | undefined;
   /** Reads true distances from its input, so a distorted input has to be corrected first. */
@@ -99,7 +101,7 @@ const stations = (v: any, b: Box): Vec3[] => {
 };
 
 const blend = num('smooth', 'Soft seam', 0, 20, 0.1, 0);
-const join = (label: string, hint: string, joins: OpDef['joins'], sign: [string, string, string], box: OpDef['box']): OpDef => ({
+const join = (label: string, hint: string, joins: OpDef['joins'], sign: [string, string, string], box: NonNullable<OpDef['box']>): OpDef => ({
   label, group: 'Combine', hint, params: [blend], joins,
   python: (v) => (v.smooth ? `smooth=${v.smooth},` : ''),
   uniforms: (v) => [v.smooth],
@@ -121,6 +123,7 @@ export const OPS: Record<string, OpDef> = {
     python: (v) => `.stretch(${named(v, AXES, 1)})`,
     uniforms: (v) => [v.x, v.y, v.z],
     glsl: (f, u) => `vec3 s = vec3(${u(0)}, ${u(1)}, ${u(2)}); return ${f}(p / s) * min(s.x, min(s.y, s.z));`,
+    map: (v) => ([x, y, z]) => [x * v.x, y * v.y, z * v.z],
     box: (b, v) => ({ lo: [b.lo[0] * v.x, b.lo[1] * v.y, b.lo[2] * v.z], hi: [b.hi[0] * v.x, b.hi[1] * v.y, b.hi[2] * v.z] }),
     distorts: true
   },
@@ -130,7 +133,7 @@ export const OPS: Record<string, OpDef> = {
     python: (v) => `.twist(${v.rate})`,
     uniforms: (v) => [rad(v.rate)],
     glsl: (f, u) => `float k = shear(abs(${u(0)}) * length(p.xy)); p.xy = turn(p.xy, -${u(0)} * p.z); return ${f}(p) * k;`,
-    box: (b, v) => warp(b, ([x, y, z]) => { const t = rad(v.rate) * z, c = Math.cos(t), s = Math.sin(t); return [c * x - s * y, s * x + c * y, z]; }),
+    map: (v) => ([x, y, z]) => { const t = rad(v.rate) * z, c = Math.cos(t), s = Math.sin(t); return [c * x - s * y, s * x + c * y, z]; },
     distorts: true
   },
   bend: {
@@ -141,10 +144,10 @@ export const OPS: Record<string, OpDef> = {
     glsl: (f, u) => `float m = ${u(0)}, r = ${u(1)}; if (r == 0.) return ${f}(p);
       vec2 v = vec2(p.x - m, r - p.z) * sign(r); float q = length(v);
       return ${f}(vec3(m + r * atan(v.x, v.y), p.y, r - q * sign(r))) * clamp(q / abs(r), .05, 1.);`,
-    box: (b, v) => {
-      if (!v.degrees) return b;
+    map: (v, b) => {
+      if (!v.degrees) return;
       const [lo, hi] = span(b, 0), m = (lo + hi) / 2, r = (hi - lo) / rad(v.degrees);
-      return warp(b, ([x, y, z]) => { const t = (x - m) / r, q = r - z; return [m + q * Math.sin(t), y, r - q * Math.cos(t)]; });
+      return ([x, y, z]) => { const t = (x - m) / r, q = r - z; return [m + q * Math.sin(t), y, r - q * Math.cos(t)]; };
     },
     distorts: true
   },
@@ -157,6 +160,7 @@ export const OPS: Record<string, OpDef> = {
     python: (v) => `.wave("${v.along}", "${v.toward}", ${v.amplitude}, ${v.wavelength}, phase=${v.phase})`,
     uniforms: (v) => [AXES.indexOf(v.along), AXES.indexOf(v.toward), v.amplitude, (2 * Math.PI) / v.wavelength, rad(v.phase)],
     glsl: (f, u) => `p[int(${u(1)})] -= ${u(2)} * sin(${u(3)} * p[int(${u(0)})] + ${u(4)}); return ${f}(p) * shear(${u(2)} * ${u(3)});`,
+    map: (v) => (p) => { const q: Vec3 = [...p]; q[AXES.indexOf(v.toward)] += v.amplitude * Math.sin((2 * Math.PI * p[AXES.indexOf(v.along)]) / v.wavelength + rad(v.phase)); return q; },
     box: (b, v) => {
       const a = AXES.indexOf(v.toward), out: Box = { lo: [...b.lo], hi: [...b.hi] };
       out.lo[a] -= v.amplitude; out.hi[a] += v.amplitude;
@@ -196,9 +200,9 @@ export const OPS: Record<string, OpDef> = {
         best = min(best, d * clamp(L / w * tight, .05, 1.));
       }
       return best;`,
-    box: (b, v) => {
+    map: (v, b) => {
       const [lo, hi] = span(b, 0), c = path(stations(v, b));
-      return warp(b, ([x, y, z]) => carry(c, ((x - lo) / (hi - lo)) * c.length, y, z));
+      return ([x, y, z]) => carry(c, ((x - lo) / (hi - lo)) * c.length, y, z);
     },
     distorts: true
   },
@@ -209,7 +213,7 @@ export const OPS: Record<string, OpDef> = {
     uniforms: (v, b) => [v.x, v.y, ...span(b, 2)],
     glsl: (f, u) => `vec2 o = vec2(${u(0)}, ${u(1)}); float w = ${u(3)} - ${u(2)}, t = clamp((p.z - ${u(2)}) / w, 0., 1.);
       p.xy -= o * t * t * (3. - 2. * t); return ${f}(p) * shear(length(o) * 6. * t * (1. - t) / w);`,
-    box: (b, v) => { const [lo, hi] = span(b, 2); return warp(b, ([x, y, z]) => { const t = smooth((z - lo) / (hi - lo)); return [x + v.x * t, y + v.y * t, z]; }); },
+    map: (v, b) => { const [lo, hi] = span(b, 2); return ([x, y, z]) => { const t = smooth((z - lo) / (hi - lo)); return [x + v.x * t, y + v.y * t, z]; }; },
     distorts: true
   },
   bend_radial: {
@@ -219,6 +223,7 @@ export const OPS: Record<string, OpDef> = {
     uniforms: (v) => [v.dz, v.r0, v.r1],
     glsl: (f, u) => `float w = ${u(2)} - ${u(1)}, t = clamp((length(p.xy) - ${u(1)}) / w, 0., 1.);
       p.z -= ${u(0)} * t * t * (3. - 2. * t); return ${f}(p) * shear(abs(${u(0)}) * 6. * t * (1. - t) / w);`,
+    map: (v) => ([x, y, z]) => [x, y, z + v.dz * smooth((Math.hypot(x, y) - v.r0) / (v.r1 - v.r0))],
     box: (b, v) => ({ lo: [b.lo[0], b.lo[1], b.lo[2] + Math.min(0, v.dz)], hi: [b.hi[0], b.hi[1], b.hi[2] + Math.max(0, v.dz)] }),
     distorts: true
   },
@@ -230,7 +235,7 @@ export const OPS: Record<string, OpDef> = {
     glsl: (f, u) => `float w = ${u(2)} - ${u(1)}, t = (p.z - ${u(1)}) / w, g = (${u(0)} - 1.) / w, s = 1. + (${u(0)} - 1.) * clamp(t, 0., 1.);
       if (t < 0. || t > 1.) g = 0.;
       return ${f}(vec3(p.xy / s, p.z)) * min(1., s) * shear(abs(g) * length(p.xy) / s);`,
-    box: (b, v) => { const [lo, hi] = span(b, 2); return warp(b, ([x, y, z]) => { const s = 1 + (v.top - 1) * Math.min(1, Math.max(0, (z - lo) / (hi - lo))); return [x * s, y * s, z]; }); },
+    map: (v, b) => { const [lo, hi] = span(b, 2); return ([x, y, z]) => { const s = 1 + (v.top - 1) * Math.min(1, Math.max(0, (z - lo) / (hi - lo))); return [x * s, y * s, z]; }; },
     distorts: true
   },
   inflate: {
@@ -343,9 +348,9 @@ export const OPS: Record<string, OpDef> = {
     python: (v) => `.rotate("${v.axis}", ${v.degrees})`,
     uniforms: (v) => [AXES.indexOf(v.axis), rad(v.degrees)],
     glsl: (f, u) => `float t = -${u(1)}; if (${u(0)} == 0.) p.yz = turn(p.yz, t); else if (${u(0)} == 1.) p.zx = turn(p.zx, t); else p.xy = turn(p.xy, t); return ${f}(p);`,
-    box: (b, v) => {
+    map: (v) => {
       const a = AXES.indexOf(v.axis), i = (a + 1) % 3, j = (a + 2) % 3, c = Math.cos(rad(v.degrees)), s = Math.sin(rad(v.degrees));
-      return warp(b, (p) => { const q: Vec3 = [...p]; q[i] = c * p[i] - s * p[j]; q[j] = s * p[i] + c * p[j]; return q; });
+      return (p) => { const q: Vec3 = [...p]; q[i] = c * p[i] - s * p[j]; q[j] = s * p[i] + c * p[j]; return q; };
     }
   },
   translate: {
@@ -354,6 +359,7 @@ export const OPS: Record<string, OpDef> = {
     python: (v) => `.translate(${named(v, AXES, 0)})`,
     uniforms: (v) => [v.x, v.y, v.z],
     glsl: (f, u) => `return ${f}(p - vec3(${u(0)}, ${u(1)}, ${u(2)}));`,
+    map: (v) => ([x, y, z]) => [x + v.x, y + v.y, z + v.z],
     box: (b, v) => ({ lo: [b.lo[0] + v.x, b.lo[1] + v.y, b.lo[2] + v.z], hi: [b.hi[0] + v.x, b.hi[1] + v.y, b.hi[2] + v.z] })
   }
 };
@@ -468,7 +474,8 @@ export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { 
     const needs = typeof def.needsDistance === 'function' ? def.needsDistance(op.values) : !!def.needsDistance;
     const rough: Stage['rough'] = [needs && dirty, needs && !!other?.distorted];
     dirty = !!def.distorts || (!needs && (dirty || !!other?.distorted));
-    box = def.box(before, op.values, other?.box ?? before);
+    const map = def.map?.(op.values, before);
+    box = def.box ? def.box(before, op.values, other?.box ?? before) : map ? warp(before, map) : before;
     return { op, slot, before, after: box, other, rough };
   });
   return { source, slot, start, stages, box, distorted: dirty };

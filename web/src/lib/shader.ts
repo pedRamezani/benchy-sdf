@@ -1,3 +1,4 @@
+import { LENS } from './camera';
 import { MAX_SLOTS, OPS, type Plan, SHAPES, type Stage } from './ops';
 import { NODES, path } from './path';
 
@@ -130,7 +131,7 @@ vec3 contours(float d, float w) {
   return mix(c, vec3(.78, .96, .33), 1. - smoothstep(w * .6, w * 1.6, abs(d)));
 }
 void main() {
-  vec2 uv = (gl_FragCoord.xy * 2. - vec2(res.x, res.y + res.z)) / min(res.x, res.y - res.z); vec3 rd = normalize(cam * vec3(uv * .35, -1.));
+  vec2 uv = (gl_FragCoord.xy * 2. - vec2(res.x, res.y + res.z)) / min(res.x, res.y - res.z); vec3 rd = normalize(cam * vec3(uv * ${LENS}, -1.));
   vec4 col = vec4(0);
   vec3 oc = eye - center; float b = dot(oc, rd), disc = b * b - dot(oc, oc) + radius * radius;
   float t0 = 0., t1 = -1.; if (disc > 0.) { t0 = max(0., -b - sqrt(disc)); t1 = -b + sqrt(disc); }

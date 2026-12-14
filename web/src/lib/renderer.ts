@@ -1,12 +1,10 @@
+import { type Camera, look, middle } from './camera';
 import type { FieldData } from './data';
-import { type Box, MAX_SLOTS, type Model, type Pipe, plan, type Plan } from './ops';
+import { type Box, MAX_SLOTS, type Model, type Pipe, plan, type Plan, type Vec3 } from './ops';
 import { NODES } from './path';
 import { field, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
 
-export interface Camera { az: number; el: number; zoom: number }
 export interface Slice { on: boolean; axis: number; at: number }
-/** Half the size of the model, for the camera. */
-const reach = (b: Box) => 0.93 * Math.hypot(...b.lo.map((x, i) => b.hi[i] - x)) / 2;
 type Program = { id: WebGLProgram; at: Record<string, WebGLUniformLocation | null> };
 
 export class Renderer {
@@ -132,8 +130,8 @@ export class Renderer {
     return performance.now() - from;
   }
 
-  /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left. Returns whether a shader was compiled. */
-  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0): boolean {
+  /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left, or the point `aim` is. Returns whether a shader was compiled. */
+  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3): boolean {
     const { gl, canvas } = this;
     const shape = plan(this.bounds, pipe), key = field(shape), fresh = !this.view || key !== this.key;
     if (!this.view || fresh) { this.view = this.compile(key + VIEW, this.view); this.key = key; }
@@ -141,16 +139,14 @@ export class Renderer {
     const w = Math.max(1, Math.round(canvas.clientWidth * s)), h = Math.max(1, Math.round(canvas.clientHeight * s));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const { at, id } = this.view, { box } = shape;
-    const center = box.lo.map((x, i) => (x + box.hi[i]) / 2), radius = Math.hypot(...box.lo.map((x, i) => box.hi[i] - x)) / 2 + this.data.unit;
-    const { az, el } = cam, dist = cam.zoom * reach(shape.start) * 3.9;
-    const f = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)], r = [-Math.sin(az), Math.cos(az), 0];
-    const u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
+    const center = middle(box), radius = Math.hypot(...box.lo.map((x, i) => box.hi[i] - x)) / 2 + this.data.unit;
+    const { eye, right, up, back } = look(cam, aim ?? center, shape.start);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.useProgram(id);
     gl.viewport(0, 0, w, h);
     this.feed(at, shape);
     gl.uniform3fv(at.center, center); gl.uniform1f(at.radius, radius);
-    gl.uniform3fv(at.eye, f.map((x, i) => x * dist + center[i])); gl.uniformMatrix3fv(at.cam, false, [...r, ...u, ...f]);
+    gl.uniform3fv(at.eye, eye); gl.uniformMatrix3fv(at.cam, false, [...right, ...up, ...back]);
     gl.uniform3f(at.res, w, h, covered * s);
     gl.uniform1i(at.axis, slice.on ? slice.axis : -1); gl.uniform1f(at.slice, slice.at);
     gl.uniform1i(at.distorted, +shape.distorted);

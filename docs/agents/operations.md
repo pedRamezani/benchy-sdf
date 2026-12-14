@@ -5,6 +5,7 @@ An operation shown in the app exists twice: a method in `src/benchysdf/sdf.py` a
 1. Write the Python method and its test ([python.md](python.md)).
 2. Add the entry to `OPS` in `ops.ts`:
    - `glsl` maps the point back through the operation, calls `f`, then multiplies by the smallest factor by which the map can shorten a distance. `shear()` gives that factor for twists and slopes.
+   - `map` says where a point of the shape goes, the opposite direction of `glsl`. The bounding box and the dots in the preview follow from it. Leave it out if the operation moves nothing, and add `box` if a tighter box is known.
    - Set `distorts` if the returned values are no longer mm, and `needsDistance` if the operation reads its input as mm.
    - If the Python default depends on the shape's bounds (`span`, `center`), print it explicitly. The app only estimates bounds, so relying on the default would give a different shape.
    - An operation along a curve returns its points from `path`; the GLSL reads them with `along(row, ...)` or `spot(row, t)`. `path.ts` must match `src/benchysdf/path.py`.

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { places } from '../src/lib/handles';
 import * as defs from '../src/lib/ops';
 import { build } from './build';
 import { ball, binary, cube } from './stl';
@@ -127,6 +128,54 @@ test('a second shape is placed, shaped and switched off inside its operation', a
   await expect(page.getByText('from benchysdf import benchy, torus')).toBeVisible();
   await page.getByRole('button', { name: 'Use Subtract a shape' }).click();
   await expect(page.getByText('# .subtract(')).toBeVisible();
+});
+
+test('a dot sits inside its shape, whatever happens to the shape afterwards', async ({ page }) => {
+  const base: defs.Box = { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] };
+  for (const id of Object.keys(defs.OPS).filter((id) => defs.OPS[id].map)) {
+    const ball = defs.shape('sphere', { radius: 3, x: 14, y: 6, z: 4 });
+    // On its own, and inside a larger shape that is deformed as a whole.
+    for (const pipe of [{ source: ball, ops: [defs.create(id)] }, { source: defs.shape('box', { dx: 2, dy: 2, dz: 50, x: -20, z: 25 }), ops: [defs.create('union', {}, 1, { source: ball, ops: [] }), defs.create(id)] }]) {
+      const { at } = places(base, pipe).find((p) => p.item === ball)!;
+      const [d] = await page.evaluate(([pipe, at]) => Array.from((window as any).benchy.renderer.sample(pipe, at) as Float32Array), [pipe, at] as any[]);
+      expect.soft(d, id).toBeLessThan(-0.5);
+    }
+  }
+});
+
+test('dragging a dot or an arm moves the shape, the code follows and undo takes it back', async ({ page }) => {
+  await page.goto('/#' + encodeURIComponent(JSON.stringify([['union', {}, 1, [['sphere', { radius: 8, x: 0, y: 0, z: 50 }], ['stretch', { x: 1.5, z: 1.2 }]]]])));
+  await page.reload();
+  await page.waitForFunction(() => (window as any).benchy);
+  const line = page.getByRole('button', { name: /^Sphere: / }), dot = page.getByRole('button', { name: 'Move Sphere' });
+  const spot = async () => { const b = (await dot.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const values = async () => (await line.textContent())!.match(/center=\((.*)\)\)/)![1].split(', ').map(Number);
+  await expect(page.locator('.arm')).toHaveCount(0);
+  await dot.click();
+  await expect(page.getByLabel('Centre x, exact value')).toBeVisible();
+  await expect(page.locator('.arm')).toHaveCount(3);
+  expect(await values()).toEqual([0, 0, 50]);
+
+  // The dot stays under the pointer, and the picture stays still until it is let go.
+  const [x, y] = await spot();
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 60, y + 40, { steps: 6 });
+  const [x1, y1] = await spot();
+  expect(Math.abs(x1 - x - 60)).toBeLessThan(4); expect(Math.abs(y1 - y - 40)).toBeLessThan(4);
+  await page.mouse.up();
+  const after = await values();
+  expect(after.filter((v, i) => v !== [0, 0, 50][i])).toHaveLength(2);
+
+  // An arm changes its own axis only.
+  await page.waitForTimeout(400); // the picture catches up
+  const tip = (await page.locator('.arm[data-axis=z] .tip').boundingBox())!;
+  await page.mouse.move(tip.x + 5, tip.y + 5); await page.mouse.down(); await page.mouse.move(tip.x + 30, tip.y - 45, { steps: 6 }); await page.mouse.up();
+  const up = await values();
+  expect(up.slice(0, 2)).toEqual(after.slice(0, 2));
+  expect(up[2]).toBeGreaterThan(after[2] + 3);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  expect(await values()).toEqual(after);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  expect(await values()).toEqual([0, 0, 50]);
 });
 
 test('a shape can be the start, and exports under its name', async ({ page }) => {
