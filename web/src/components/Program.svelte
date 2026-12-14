@@ -1,5 +1,6 @@
 <script lang="ts">
   import { type Box, imports, type Model, type Pipe, plan, stem } from '../lib/ops';
+  import Code from './Code.svelte';
   import Steps, { type Desk } from './Steps.svelte';
 
   let { pipe, base, unit, file, opening, model = $bindable(), open = $bindable(), remember, onopen, onclose }: { pipe: Pipe; base: Box; unit: number; /** Name of the person's own model, if one is open. */ file?: string; opening: boolean; model: Model; open?: Desk['open']; remember: () => void; onopen: (f: File) => void; onclose: () => void } = $props();
@@ -17,14 +18,15 @@
 </script>
 
 <div class="program">
-  <code>{imports(pipe, file)}</code>
-  <code>shape = (</code>
+  <div class="line"><Code text={imports(pipe, file)} /></div>
+  <div class="line"><Code text="shape = (" /></div>
   <Steps {pipe} plan={whole} {desk} />
-  <code>)</code>
-  <code>shape.save({JSON.stringify(stem(pipe.source, file) + '.3mf')})</code>
+  <div class="line"><Code text=")" /></div>
+  <div class="line"><Code text="shape.save({JSON.stringify(stem(pipe.source, file) + '.3mf')})" /></div>
 </div>
 
 <style>
   .program { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; padding-block: var(--space-xs) var(--space-lg); }
-  code { display: block; padding: var(--space-2xs) var(--space-md); font-family: var(--font-code); font-size: var(--text-sm); color: var(--color-muted); overflow-wrap: anywhere; }
+  /* The frame around the steps cannot be edited, so it stays in the background. */
+  .line { padding: var(--space-2xs) var(--space-md); color: var(--color-muted); overflow-wrap: anywhere; --code-value: currentColor; }
 </style>

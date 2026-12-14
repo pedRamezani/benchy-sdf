@@ -10,7 +10,8 @@ Svelte 5 with runes and Vite, no SvelteKit.
 
 - `open.ts` turns a person's STL into the same brick data in a few workers, each running the C++ core (`solid.ts`, `core.wasm`). The file never leaves the device and is not part of the URL.
 - Lengths in `OPS` are written for the boat. `params(id, unit)` and `resize(ops, unit)` scale them to the open model, so use those and not `OPS[id].params` for anything a person sees.
-- `handles.ts` finds every shape and Move operation that can be dragged and follows its centre through the later operations with `map` from `OPS`. A drag solves for the coordinates that put the dot under the pointer, on the screen, so it needs no inverse of the operations. `camera.ts` is the one place that knows where a point lands on the screen.
+- Shapes have no position of their own in the app. What places one are the last `rotate` and `translate` lines of its pipe, before anything is joined to it: `stance()` reads them, `settle()` writes them. Links from before that still carry x, y and z in the shape, and `decode()` turns them into a Move.
+- `handles.ts` finds every pipe and Move operation that can be dragged and follows its centre through the later operations with `map` from `OPS`. A drag solves for the coordinates that put the dot under the pointer, on the screen, so it needs no inverse of the operations. `camera.ts` is the one place that knows where a point lands on the screen.
 - The boat's variants share one brick atlas; `Renderer.use()` swaps only the coarse grid and the brick index.
 - `Viewport.svelte` picks the resolution from the time the GPU took for the last picture. Keep that in mind before adding cost to `map()`: phones run this too.
 
@@ -21,7 +22,7 @@ Svelte 5 with runes and Vite, no SvelteKit.
 
 ## Design
 
-Colours, fonts and spacing come from `src/tokens.css` (Hallmark theme "Vantage"). Lime is only for the primary action, the operation being edited and what the tool found (the surface line of a slice, export results). Frames show only their corners (`.ticks`). The mono face is only for code; numbers are tabular Geologica.
+Colours, fonts and spacing come from `src/tokens.css` (Hallmark theme "Vantage"). Printed code goes through `Code.svelte`: values get one pale tint, brackets step back, and the open line is all lime. Lime is only for the primary action, the operation being edited and its handles and what the tool found (the surface line of a slice, export results). Frames show only their corners (`.ticks`). The mono face is only for code; numbers are tabular Geologica.
 
 On an upright screen (`phone` in `App.svelte`) the preview fills the screen and the operations are a sheet with three stops. `covered` tells the renderer how much of the bottom is hidden, so the boat stays centred in the rest. The slice control stops at the same height and the sheet slides over it.
 

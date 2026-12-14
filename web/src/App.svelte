@@ -9,7 +9,8 @@
   import type { Stats } from './lib/mesher';
   import MeshWorker from './lib/mesher.worker?worker&inline';
   import { open, type Opened } from './lib/open';
-  import { AXES, type Box, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
+  import Icon from './components/Icon.svelte';
+  import { AXES, type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
@@ -119,12 +120,32 @@
     const now = encode({ model, ...pipe });
     if (history.at(-1) !== now) history = [...history.slice(-99), now];
   }
+  // What undo took back, next one first. It only counts while the shape is still the one undo left behind.
+  let undone = $state.raw<{ at: string; list: string[] }>({ at: '', list: [] });
+  const ahead = $derived(undone.list.length && undone.at === encode({ model, ...pipe }) ? undone.list : []);
+  const items = (p: Pipe): (Op | Source)[] => [p.source, ...p.ops.flatMap((op) => [op, ...(op.other ? items(op.other) : [])])];
+  function restore(hash: string) {
+    const open = items(pipe).findIndex((x) => x === selected), many = items(pipe).length;
+    show(decode(hash, unit));
+    // Keep the same line open if there still is one.
+    const now = items(pipe);
+    selected = open < 0 ? undefined : now.length === many ? now[open] : now[Math.min(open, now.length - 1)];
+  }
   function undo() {
-    let last = history.at(-1);
-    while (last !== undefined && last === encode({ model, ...pipe })) { history = history.slice(0, -1); last = history.at(-1); }
+    const now = encode({ model, ...pipe }), back = [...history], list = [now, ...ahead];
+    while (back.at(-1) === now) back.pop();
+    const last = back.pop();
+    history = back;
     if (last === undefined) return;
-    history = history.slice(0, -1);
-    show(decode(last, unit));
+    restore(last);
+    undone = { at: encode({ model, ...pipe }), list };
+  }
+  function redo() {
+    const [next, ...list] = ahead;
+    if (!next) return;
+    history = [...history, encode({ model, ...pipe })];
+    restore(next);
+    undone = { at: encode({ model, ...pipe }), list };
   }
   // Which example the shape is right now; undefined once they were changed. Follows undo and links too.
   const same = (a: Pipe, b: Pipe) => encode({ model: 'original', ...a }) === encode({ model: 'original', ...b });
@@ -155,7 +176,9 @@
     show(parked ?? { model: 'original', ...bare() });
   }
   function keys(e: KeyboardEvent) {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z' && !(e.target as HTMLElement).matches('input[type=number]')) { e.preventDefault(); undo(); }
+    if (!(e.metaKey || e.ctrlKey) || (e.target as HTMLElement).matches('input[type=number]')) return;
+    const key = e.key.toLowerCase(), act = key === 'z' ? (e.shiftKey ? redo : undo) : key === 'y' && !e.shiftKey ? redo : undefined;
+    if (act) { e.preventDefault(); act(); }
   }
   async function copy() {
     try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name)); copied = 'Copied'; }
@@ -196,7 +219,10 @@
   <header>
     <h1>Benchy SDF</h1>
     {#if !phone}{@render examples()}{/if}
-    <button type="button" class="btn" disabled={!history.length} onclick={undo}>Undo</button>
+    <div class="back">
+      <button type="button" class="btn" aria-label="Undo" title="Undo" disabled={!history.length} onclick={undo}><Icon name="undo" /></button>
+      <button type="button" class="btn" aria-label="Redo" title="Redo" disabled={!ahead.length} onclick={redo}><Icon name="redo" /></button>
+    </div>
     <div class="export">
       {#if !phone}{@render details()}{/if}
       <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={download}>
@@ -207,7 +233,7 @@
 
   <main>
     <section class="stage" aria-label="Preview">
-      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} {base} {unit} bind:selected {remember} onfail={fail} bind:canvas />
+      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} {base} {unit} bind:selected {remember} onfail={fail} onfull={() => (note = `A shape can have ${MAX_OPS} operations, and placing this would need one more.`)} bind:canvas />
       {#if failed}
         <p class="state" role="alert">The preview stopped while {failed}. The Python on this page still works.</p>
       {:else if !renderer}
@@ -258,6 +284,8 @@
   .shell { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: clip; }
   header { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); background: var(--color-paper-2); }
   h1 { font-size: var(--text-lg); margin-right: var(--space-md); white-space: nowrap; }
+  .back { display: flex; gap: var(--space-xs); }
+  .back .btn { padding: 0 var(--space-sm); }
   .export { display: flex; align-items: center; gap: var(--space-md); margin-left: auto; }
   main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); min-height: 0; }
   .stage { position: relative; min-width: 0; min-height: 0; overflow: clip; }

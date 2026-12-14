@@ -116,7 +116,7 @@ export const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.), 0, 1); }`;
 
 export const VIEW = `
-uniform vec3 eye, center; uniform mat3 cam; uniform vec3 res; uniform float radius, slice; uniform int axis; uniform bool distorted;
+uniform vec3 eye, center; uniform mat3 cam; uniform vec3 res; uniform float radius, slice, bed; uniform int axis; uniform bool distorted;
 out vec4 frag;
 
 vec3 grad(vec3 p, float e) {
@@ -129,6 +129,12 @@ vec3 contours(float d, float w) {
   float f = .5 - abs(fract(d) - .5);
   c = mix(c, d < 0. ? vec3(.1, .15, .19) : vec3(.5, .62, .7), (1. - smoothstep(w * .4, w * 1.4, f)) * .6 * clamp(.25 / w, 0., 1.));
   return mix(c, vec3(.78, .96, .33), 1. - smoothstep(w * .6, w * 1.6, abs(d)));
+}
+// The print bed at z = 0: a line per cm (more on a larger model), the two axes through the origin brighter. It fades out at bed mm.
+float grid(vec2 p) {
+  vec2 w = fwidth(p), cell = p / (10. * unit), near = (.5 - abs(fract(cell) - .5)) * 10. * unit;
+  vec2 l = (1. - smoothstep(w * .3, w * 1.3, near)) * clamp(3. * unit / w - .5, 0., 1.), o = 1. - smoothstep(w * .5, w * 1.5, abs(p));
+  return max(max(l.x, l.y) * .16, max(o.x, o.y) * .45) * (1. - smoothstep(bed * .7, bed * 1.5, length(p)));
 }
 void main() {
   vec2 uv = (gl_FragCoord.xy * 2. - vec2(res.x, res.y + res.z)) / min(res.x, res.y - res.z); vec3 rd = normalize(cam * vec3(uv * ${LENS}, -1.));
@@ -148,6 +154,8 @@ void main() {
     vec3 c = mix(vec3(.46, .55, .62), vec3(.86, .91, .93), smoothstep(-.6, .6, (p.z - center.z) / radius)) * (dif * .85 + sky * .28 * ao + .12 * ao) + pow(max(dot(n, normalize(L - rd)), 0.), 40.) * .12;
     col = vec4(pow(c, vec3(.85)), 1);
   }
+  float tb = -eye.z / (abs(rd.z) < 1e-5 ? 1e-5 : rd.z), lines = grid((eye + rd * tb).xy);
+  if (axis < 0 && tb > 0. && (!hit || tb < t - .02 * unit)) col = mix(col, vec4(.62, .74, .82, 1), lines);
   if (axis >= 0 && tp > 0.) {
     vec3 pp = eye + rd * tp; float raw = map(pp), d = raw;
     if (distorted && abs(raw) < 9. * unit) d /= clamp(length(grad(pp, .25 * unit)), .2, 1.);

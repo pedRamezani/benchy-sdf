@@ -7,7 +7,7 @@
   import type { Renderer, Slice } from '../lib/renderer';
   import Handles from './Handles.svelte';
 
-  let { renderer, subject, model, pipe, slice, covered, base, unit, selected = $bindable(), remember, onfail, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; base: Box; unit: number; /** What is open for editing. */ selected?: Op | Source; remember: () => void; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
+  let { renderer, subject, model, pipe, slice, covered, base, unit, selected = $bindable(), remember, onfail, onfull, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; base: Box; unit: number; /** What is open for editing. */ selected?: Op | Source; remember: () => void; onfail: (e: unknown) => void; onfull: () => void; canvas?: HTMLCanvasElement } = $props();
 
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
   let width = $state(0), height = $state(0);
@@ -105,7 +105,7 @@
   onkeydown={key}
 ></canvas>
 {#if renderer}
-  <Handles {base} {pipe} {unit} {cam} frame={{ width, height, covered }} aim={aim.current ?? center} bind:selected {remember} {hold} {release} />
+  <Handles {base} {pipe} {unit} {cam} frame={{ width, height, covered }} aim={aim.current ?? center} bind:selected {remember} {hold} {release} {onfull} />
 {/if}
 </div>
 

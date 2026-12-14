@@ -149,7 +149,7 @@ export class Renderer {
     gl.uniform3fv(at.eye, eye); gl.uniformMatrix3fv(at.cam, false, [...right, ...up, ...back]);
     gl.uniform3f(at.res, w, h, covered * s);
     gl.uniform1i(at.axis, slice.on ? slice.axis : -1); gl.uniform1f(at.slice, slice.at);
-    gl.uniform1i(at.distorted, +shape.distorted);
+    gl.uniform1i(at.distorted, +shape.distorted); gl.uniform1f(at.bed, Math.max(60 * this.data.unit, Math.hypot(center[0], center[1]) + radius));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return fresh;
   }
