@@ -11,25 +11,31 @@ export interface NumberParam { key: string; label: string; min: number; max: num
 export interface ChoiceParam { key: string; label: string; options: string[]; value: string; not?: string }
 export type Param = NumberParam | ChoiceParam;
 export type Values = Record<string, number | string>;
-export interface Op { id: string; on: boolean; values: Values }
+/** Where a shape starts: the measured model ("model") or one of SHAPES. */
+export interface Source { id: string; values: Values }
+/** A source and what happens to it. Operations that join two shapes carry the second one, itself a pipe. */
+export interface Pipe { source: Source; ops: Op[] }
+export interface Op { id: string; on: boolean; values: Values; other?: Pipe }
 
 interface OpDef {
   label: string;
-  group: 'Deform' | 'Offset' | 'Cut and fold' | 'Place';
+  group: 'Combine' | 'Deform' | 'Offset' | 'Cut and fold' | 'Place';
   hint: string;
   params: Param[];
   python: (v: any, box: Box) => string;
   /** Up to 8 numbers the GLSL reads as u(0) to u(7). */
   uniforms: (v: any, box: Box) => number[];
-  /** Function body taking `vec3 p`, returning a distance. `f` evaluates the shape before this operation. */
-  glsl: (f: string, u: (i: number) => string, row: number) => string;
+  /** Function body taking `vec3 p`, returning a distance. `f` evaluates the shape before this operation, `g` the second one. */
+  glsl: (f: string, u: (i: number) => string, row: number, g: string) => string;
   /** Points of a curve the GLSL can look up with along(row, t, ...). */
   path?: (v: any, box: Box) => Vec3[];
-  box: (b: Box, v: any) => Box;
+  box: (b: Box, v: any, other: Box) => Box;
   /** Something worth saying about these values, if anything. */
   warn?: (v: any, box: Box) => string | undefined;
   /** Reads true distances from its input, so a distorted input has to be corrected first. */
-  needsDistance?: boolean;
+  needsDistance?: boolean | ((v: any) => boolean);
+  /** Takes a second shape. The value is where it appears at first, in a part of this box. */
+  joins?: { id: string; at: (b: Box) => Vec3 };
   /** Returns values smaller than the true distance. */
   distorts?: boolean;
 }
@@ -48,15 +54,19 @@ export function unitFor(b: Box): number {
 }
 const tidy = (x: number) => Number(x.toPrecision(9));
 const factor = (p: Param, unit: number) => (!isNumber(p) ? 1 : p.unit === ' mm' ? unit : p.unit === '°/mm' ? 1 / unit : 1);
-/** The controls of an operation for a model of that size. */
-export const params = (id: string, unit = 1): Param[] => OPS[id].params.map((p) => {
+const controls = (id: string): Param[] => (OPS[id] ?? SHAPES[id])?.params ?? [];
+/** The controls of an operation or shape for a model of that size. */
+export const params = (id: string, unit = 1): Param[] => controls(id).map((p) => {
   const f = factor(p, unit);
   return f === 1 || !isNumber(p) ? p : { ...p, min: tidy(p.min * f), max: tidy(p.max * f), step: tidy(p.step * f), value: tidy(p.value * f) };
 });
-/** Operations meant for the boat, resized. */
-export const resize = (ops: Op[], unit: number): Op[] => ops.map((op) => ({
-  ...op, values: Object.fromEntries(OPS[op.id].params.map((p) => [p.key, isNumber(p) ? tidy((op.values[p.key] as number) * factor(p, unit)) : op.values[p.key]]))
-}));
+const grown = (id: string, values: Values, unit: number): Values =>
+  Object.fromEntries(controls(id).map((p) => [p.key, isNumber(p) ? tidy((values[p.key] as number) * factor(p, unit)) : values[p.key]]));
+/** A pipe meant for the boat, resized. */
+export const resize = ({ source, ops }: Pipe, unit: number): Pipe => ({
+  source: { ...source, values: grown(source.id, source.values, unit) },
+  ops: ops.map((op) => ({ ...op, values: grown(op.id, op.values, unit), ...(op.other && { other: resize(op.other, unit) }) }))
+});
 
 export const isNumber = (p: Param): p is NumberParam => 'min' in p;
 export const AXES = ['x', 'y', 'z'];
@@ -88,7 +98,23 @@ const stations = (v: any, b: Box): Vec3[] => {
   return [[lo, 0, 0], [r2(lo + (hi - lo) / 3), v.y1, v.z1], [r2(lo + ((hi - lo) * 2) / 3), v.y2, v.z2], [hi, v.y3, v.z3]];
 };
 
+const blend = num('smooth', 'Soft seam', 0, 20, 0.1, 0);
+const join = (label: string, hint: string, joins: OpDef['joins'], sign: [string, string, string], box: OpDef['box']): OpDef => ({
+  label, group: 'Combine', hint, params: [blend], joins,
+  python: (v) => (v.smooth ? `smooth=${v.smooth},` : ''),
+  uniforms: (v) => [v.smooth],
+  glsl: (f, u, _, g) => `float a = ${f}(p), b = ${sign[0]}${g}(p), k = ${u(0)}; return ${sign[1]}(a, b) ${sign[2]} soft(a, b, k);`,
+  box, needsDistance: (v) => v.smooth > 0
+});
+
 export const OPS: Record<string, OpDef> = {
+  union: join('Add a shape', 'Merge with a second shape', { id: 'sphere', at: (b) => { const c = center(b); return [c[0], c[1], r2(b.hi[2])]; } }, ['', 'min', '-'],
+    (b, v, o) => grow({ lo: b.lo.map((x, i) => Math.min(x, o.lo[i])) as Vec3, hi: b.hi.map((x, i) => Math.max(x, o.hi[i])) as Vec3 }, v.smooth / 4)),
+  subtract: join('Subtract a shape', 'Take a second shape away', { id: 'cylinder', at: center }, ['-', 'max', '+'], (b) => b),
+  intersect: join('Keep the overlap', 'Keep only what both shapes share', { id: 'box', at: center }, ['', 'max', '+'], (b, _, o) => {
+    const lo = b.lo.map((x, i) => Math.max(x, o.lo[i])) as Vec3;
+    return { lo, hi: b.hi.map((x, i) => Math.max(lo[i], Math.min(x, o.hi[i]))) as Vec3 };
+  }),
   stretch: {
     label: 'Stretch', group: 'Deform', hint: 'Scale each direction on its own',
     params: [num('x', 'Length', 0.4, 2.5, 0.01, 1, '×'), num('y', 'Width', 0.4, 2.5, 0.01, 1, '×'), num('z', 'Height', 0.4, 2.5, 0.01, 1.4, '×')],
@@ -343,41 +369,137 @@ export const modelWith = (text: boolean, filled: boolean) =>
 export const start = (model: Model) =>
   `benchy(${[!MODELS[model].text && 'text=False', MODELS[model].filled && 'filled=True'].filter(Boolean).join(', ')})`;
 
-export const GROUPS = ['Deform', 'Offset', 'Cut and fold', 'Place'] as const;
-export const MAX_OPS = 12;
+/** The part of a shape's controls that says where it is. The defaults stand it on the bed. */
+const place = (z: number): Param[] => [num('x', 'Centre x', -60, 60, 0.5, 0), num('y', 'Centre y', -60, 60, 0.5, 0), num('z', 'Centre z', -60, 90, 0.5, z)];
+const pointing = pick('axis', 'Points along', AXES, 'z');
+const spot = (v: Values) => [v.x, v.y, v.z] as number[];
+/** The arguments after the sizes, left out where they are the default. */
+const rest = (v: Values) => `${v.axis && v.axis !== 'z' ? `, axis="${v.axis}"` : ''}${spot(v).some(Boolean) ? `, center=(${spot(v).join(', ')})` : ''}`;
+const around = (v: Values, radius: number, half: number): Box => {
+  const size = AXES.map((a) => (a === v.axis ? half : radius)), c = spot(v);
+  return { lo: c.map((x, i) => x - size[i]) as Vec3, hi: c.map((x, i) => x + size[i]) as Vec3 };
+};
 
-export const create = (id: string, values: Values = {}, unit = 1): Op =>
-  ({ id, on: true, values: { ...Object.fromEntries(params(id, unit).map((p) => [p.key, p.value])), ...values } });
-
-/** The bounding box in front of every operation, then the final one. Switched-off operations change nothing. */
-export function boxes(base: Box, ops: Op[]): Box[] {
-  const out = [base];
-  for (const op of ops) out.push(op.on ? OPS[op.id].box(out.at(-1)!, op.values) : out.at(-1)!);
-  return out;
+interface ShapeDef {
+  label: string;
+  params: Param[];
+  python: (v: any) => string;
+  uniforms: (v: any) => number[];
+  /** Function body taking `vec3 p`, returning the exact distance. */
+  glsl: (u: (i: number) => string) => string;
+  box: (v: any) => Box;
+  /** Values that cannot be drawn as they are, put right. */
+  fit?: (v: any) => Values;
 }
+/** A shape around an axis: up to three sizes, then axis and centre. q.x points away from the axis, q.y along it. */
+const turned = (label: string, sizes: Param[], z: number, radius: (v: any) => number, half: (v: any) => number, glsl: ShapeDef['glsl'], name: string, fit?: ShapeDef['fit']): ShapeDef => ({
+  label, params: [...sizes, pointing, ...place(z)], fit,
+  python: (v) => `${name}(${sizes.map((p) => v[p.key]).join(', ')}${rest(v)})`,
+  uniforms: (v) => [AXES.indexOf(v.axis), ...spot(v), ...sizes.map((p) => v[p.key])],
+  glsl: (u) => `vec3 w = axial(p - vec3(${u(1)}, ${u(2)}, ${u(3)}), ${u(0)}); vec2 q = vec2(length(w.xy), w.z); ${glsl((i) => u(4 + i))}`,
+  box: (v) => around(v, radius(v), half(v))
+});
 
-export function lines(base: Box, ops: Op[]): string[] {
-  const b = boxes(base, ops);
-  return ops.map((op, i) => OPS[op.id].python(op.values, b[i]));
-}
+/** Shapes with a formula. Each is also a function in src/benchysdf/shapes.py. */
+export const SHAPES: Record<string, ShapeDef> = {
+  box: {
+    label: 'Box',
+    params: [num('dx', 'Length', 1, 120, 0.5, 20), num('dy', 'Width', 1, 120, 0.5, 20), num('dz', 'Height', 1, 120, 0.5, 20), num('rounding', 'Rounding', 0, 20, 0.1, 0), ...place(10)],
+    fit: (v) => ({ ...v, rounding: Math.min(v.rounding, v.dx / 2, v.dy / 2, v.dz / 2) }),
+    python: (v) => `box((${v.dx}, ${v.dy}, ${v.dz})${v.rounding ? `, rounding=${v.rounding}` : ''}${rest(v)})`,
+    uniforms: (v) => [v.dx / 2, v.dy / 2, v.dz / 2, v.rounding, ...spot(v)],
+    glsl: (u) => `float r = ${u(3)}; vec3 q = abs(p - vec3(${u(4)}, ${u(5)}, ${u(6)})) - vec3(${u(0)}, ${u(1)}, ${u(2)}) + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r;`,
+    box: (v) => { const c = spot(v), h = [v.dx / 2, v.dy / 2, v.dz / 2]; return { lo: c.map((x, i) => x - h[i]) as Vec3, hi: c.map((x, i) => x + h[i]) as Vec3 }; }
+  },
+  sphere: {
+    label: 'Sphere', params: [num('radius', 'Radius', 0.5, 60, 0.5, 10), ...place(10)],
+    python: (v) => `sphere(${v.radius}${rest(v)})`,
+    uniforms: (v) => [v.radius, ...spot(v)],
+    glsl: (u) => `return length(p - vec3(${u(1)}, ${u(2)}, ${u(3)})) - ${u(0)};`,
+    box: (v) => around(v, v.radius, v.radius)
+  },
+  cylinder: turned('Cylinder', [num('radius', 'Radius', 0.5, 60, 0.1, 6), num('height', 'Height', 0.5, 150, 0.5, 60)], 30, (v) => v.radius, (v) => v.height / 2,
+    (u) => `return corner(vec2(q.x - ${u(0)}, abs(q.y) - ${u(1)} * .5));`, 'cylinder'),
+  capsule: turned('Capsule', [num('radius', 'Radius', 0.5, 40, 0.1, 6), num('height', 'Height', 1, 150, 0.5, 40)], 20, (v) => v.radius, (v) => Math.max(v.height / 2, v.radius),
+    (u) => `return length(vec2(q.x, max(abs(q.y) - max(${u(1)} * .5 - ${u(0)}, 0.), 0.))) - ${u(0)};`, 'capsule'),
+  cone: turned('Cone', [num('bottom', 'Bottom radius', 0, 60, 0.1, 12), num('top', 'Top radius', 0, 60, 0.1, 0), num('height', 'Height', 0.5, 120, 0.5, 30)], 15, (v) => Math.max(v.bottom, v.top), (v) => v.height / 2,
+    (u) => `float h = ${u(2)} * .5; vec2 s = vec2(${u(1)} - ${u(0)}, ${u(2)}), tip = vec2(${u(1)}, h);
+      vec2 a = vec2(q.x - min(q.x, q.y < 0. ? ${u(0)} : ${u(1)}), abs(q.y) - h), b = q - tip + s * clamp(dot(tip - q, s) / dot(s, s), 0., 1.);
+      return (b.x < 0. && a.y < 0. ? -1. : 1.) * sqrt(min(dot(a, a), dot(b, b)));`, 'cone', (v) => (v.bottom || v.top ? v : { ...v, bottom: v.height / 10 })),
+  prism: turned('Prism', [num('sides', 'Sides', 3, 12, 1, 6, ''), num('radius', 'To each side', 0.5, 60, 0.05, 8), num('height', 'Height', 0.5, 150, 0.5, 20)], 10, (v) => v.radius / Math.cos(Math.PI / v.sides), (v) => v.height / 2,
+    (u) => `float n = 3.14159265 / ${u(0)}, t = mod((q.x == 0. ? 0. : atan(w.y, w.x)) + n, 2. * n) - n;
+      float x = q.x * cos(t) - ${u(1)}, y = max(abs(q.x * sin(t)) - ${u(1)} * tan(n), 0.);
+      return corner(vec2(x > 0. ? length(vec2(x, y)) : x, abs(q.y) - ${u(2)} * .5));`, 'prism', (v) => ({ ...v, sides: Math.round(v.sides) })),
+  torus: turned('Torus', [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4)], 4, (v) => v.radius + v.tube, (v) => v.tube,
+    (u) => `return length(vec2(q.x - ${u(0)}, q.y)) - ${u(1)};`, 'torus', (v) => ({ ...v, tube: Math.min(v.tube, tidy(v.radius * 0.95)) }))
+};
 
-/** The first line of the program: one of the boats, or a file of one's own. */
-export const source = (model: Model, file?: string) => (file === undefined ? start(model) : `load(${JSON.stringify(file)})`);
-export const stem = (file?: string) => (file === undefined ? 'benchy' : `${file.replace(/\.stl$/i, '')}-sdf`);
+export const GROUPS = ['Combine', 'Deform', 'Offset', 'Cut and fold', 'Place'] as const;
+/** Operations in one shape, with those of nested ones. Each takes a place among the uniforms, as does each source. */
+export const MAX_OPS = 16;
+export const MAX_SLOTS = 2 * MAX_OPS + 1;
+export const count = (pipe: Pipe): number => pipe.ops.reduce((n, op) => n + 1 + (op.other ? count(op.other) : 0), 0);
 
-export function python(base: Box, ops: Op[], model: Model = 'original', file?: string): string {
-  const body = lines(base, ops).map((l, i) => (ops[i].on ? `    ${l}` : `    # ${l}`));
-  return [`from benchysdf import ${file === undefined ? 'benchy' : 'load'}`, '', 'shape = (', `    ${source(model, file)}`, ...body, ')', `shape.save(${JSON.stringify(stem(file) + '.3mf')})`, ''].join('\n');
-}
+const snap = (x: number, step: number) => tidy(Math.round(x / step) * step) || 0;
+const defaults = (id: string, unit: number): Values => Object.fromEntries(params(id, unit).map((p) => [p.key, p.value]));
+/** A source with its default size, at a place if one is given. */
+export const shape = (id: string, values: Values = {}, unit = 1, at?: Vec3): Source => {
+  if (!SHAPES[id]) return { id: 'model', values: {} };
+  return { id, values: { ...defaults(id, unit), ...(at && Object.fromEntries(['x', 'y', 'z'].map((k, i) => [k, snap(at[i], 0.5 * unit)]))), ...values } };
+};
+/** An operation with its default values. One that joins gets a fitting second shape, inside `box` if that is given. */
+export const create = (id: string, values: Values = {}, unit = 1, other?: Pipe, box?: Box): Op => {
+  const { joins } = OPS[id];
+  return { id, on: true, values: { ...defaults(id, unit), ...values }, ...(joins && { other: other ?? { source: shape(joins.id, {}, unit, box && joins.at(box)), ops: [] } }) };
+};
+export const MODEL: Source = { id: 'model', values: {} };
 
-/** Operations whose preview is only approximate because they measure distance in an already warped shape. */
-export function approximate(ops: Op[]): boolean[] {
-  let dirty = false;
-  return ops.map((op) => {
-    if (!op.on) return false;
-    const def = OPS[op.id], hit = !!def.needsDistance && dirty;
-    if (def.needsDistance) dirty = false;
-    if (def.distorts) dirty = true;
-    return hit;
+/** One operation in place: its number among the uniforms, the box around the shape before and after it. */
+export interface Stage { op: Op; slot: number; before: Box; after: Box; other?: Plan; /** Which inputs (the shape, the second one) are not in mm although this operation reads them so. */ rough: [boolean, boolean] }
+export interface Plan { /** With values that fit together. */ source: Source; slot: number; start: Box; stages: Stage[]; box: Box; /** Whether the values are smaller than mm in the end. */ distorted: boolean }
+
+/** Walks a pipe and everything nested in it once. `base` is the box of the measured model. Switched-off operations change nothing. */
+export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { slot: 0 }): Plan {
+  const source = { id, values: SHAPES[id]?.fit?.(values) ?? values }, slot = next.slot++, start = source.id === 'model' ? base : SHAPES[source.id].box(source.values);
+  let box = start, dirty = false;
+  const stages = ops.map((op): Stage => {
+    const def = OPS[op.id], slot = next.slot++, before = box, other = op.other && plan(base, op.other, next);
+    if (!op.on) return { op, slot, before, after: before, other, rough: [false, false] };
+    const needs = typeof def.needsDistance === 'function' ? def.needsDistance(op.values) : !!def.needsDistance;
+    const rough: Stage['rough'] = [needs && dirty, needs && !!other?.distorted];
+    dirty = !!def.distorts || (!needs && (dirty || !!other?.distorted));
+    box = def.box(before, op.values, other?.box ?? before);
+    return { op, slot, before, after: box, other, rough };
   });
+  return { source, slot, start, stages, box, distorted: dirty };
+}
+
+/** The first line of a pipe: one of the boats, a file of one's own, or a shape. */
+export const source = ({ id, values }: Source, model: Model, file?: string) =>
+  id !== 'model' ? SHAPES[id].python(values) : file === undefined ? start(model) : `load(${JSON.stringify(file)})`;
+export const stem = ({ id }: Source, file?: string) => (id !== 'model' ? id : file === undefined ? 'benchy' : `${file.replace(/\.stl$/i, '')}-sdf`);
+
+/** What one operation prints. For one that joins that is the opening line, and `closing` are the lines after the second shape. */
+export const head = ({ op, before }: Stage) => (op.other ? `.${op.id}(` : OPS[op.id].python(op.values, before));
+export const closing = ({ op, before }: Stage) => [OPS[op.id].python(op.values, before), ')'].filter(Boolean);
+/** The last line that is in use, which is where a nested pipe needs its comma: -1 is the source. */
+export const comma = (p: Plan) => p.stages.reduce((last, s, i) => (s.op.on ? i : last), -1);
+
+function print(p: Plan, model: Model, file: string | undefined, nested: boolean): string[] {
+  const last = nested ? comma(p) : undefined;
+  return [source(p.source, model, file) + (last === -1 ? ',' : ''), ...p.stages.flatMap((s, i) => {
+    const body = s.other ? [head(s), ...print(s.other, model, file, true).map((l) => `    ${l}`), ...closing(s).map((l) => (l === ')' ? l : `    ${l}`))] : [head(s)];
+    if (i === last) body[body.length - 1] += ',';
+    return s.op.on ? body : body.map((l) => `# ${l}`);
+  })];
+}
+/** The Python of a pipe, source first. */
+export const lines = (base: Box, pipe: Pipe, model: Model = 'original', file?: string) => print(plan(base, pipe), model, file, false);
+
+const names = ({ source, ops }: Pipe, file?: string): string[] =>
+  [source.id !== 'model' ? source.id : file === undefined ? 'benchy' : 'load', ...ops.flatMap((op) => (op.other ? names(op.other, file) : []))];
+export const imports = (pipe: Pipe, file?: string) => `from benchysdf import ${[...new Set(names(pipe, file))].sort().join(', ')}`;
+
+export function python(base: Box, pipe: Pipe, model: Model = 'original', file?: string): string {
+  return [imports(pipe, file), '', 'shape = (', ...lines(base, pipe, model, file).map((l) => `    ${l}`), ')', `shape.save(${JSON.stringify(stem(pipe.source, file) + '.3mf')})`, ''].join('\n');
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import * as defs from '../src/lib/ops';
+import { build } from './build';
 import { ball, binary, cube } from './stl';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8'));
@@ -13,15 +14,14 @@ test.beforeEach(async ({ page }) => {
 
 test('the shader draws the same shapes as Python', async ({ page }) => {
   test.slow();
-  for (const { name, model = 'original', ops, surface, inside, outside } of fixtures) {
-    const [on, i, o] = await page.evaluate(async ([model, ops, ...sets]) => {
-      const { create } = await import(/* @vite-ignore */ '/src/lib/ops.ts' as string);
-      const stack = ops.map(([id, v]: any) => create(id, v));
+  for (const { name, model = 'original', surface, inside, outside, ...f } of fixtures) {
+    const pipe = build(f);
+    const [on, i, o] = await page.evaluate(([model, pipe, ...sets]) => {
       (window as any).benchy.renderer.use(model);
-      return sets.map((s: number[]) => Array.from((window as any).benchy.renderer.sample(stack, s) as Float32Array));
-    }, [model, ops, surface, inside, outside] as any[]);
+      return sets.map((s: number[]) => Array.from((window as any).benchy.renderer.sample(pipe, s) as Float32Array));
+    }, [model, pipe, surface, inside, outside] as any[]);
     // An offset after a deformation is a first-order preview (the app says so), so allow it 5% outliers at corners.
-    const { approximate, create } = defs, rough = approximate(ops.map(([id, v]: any) => create(id, v))).some(Boolean);
+    const rough = defs.plan({ lo: [-29, -15, 0], hi: [31, 15, 48] }, pipe).stages.some((s) => s.rough.some(Boolean));
     const sorted = on.map(Math.abs).sort((a: number, b: number) => a - b), worst = sorted[Math.ceil(on.length * (rough ? 0.95 : 1)) - 1], mean = on.reduce((s: number, x: number) => s + Math.abs(x), 0) / on.length;
     const wrong = i.filter((d: number) => d > 0.01).length + o.filter((d: number) => d < -0.01).length;
     console.log(`${name}: surface mean ${mean.toFixed(4)} max ${worst.toFixed(3)} mm, wrong side ${wrong}`);
@@ -102,6 +102,47 @@ test('the Python panel can be resized and keeps its width', async ({ page }) => 
   expect(await wide()).toBe(432);
 });
 
+test('a second shape is placed, shaped and switched off inside its operation', async ({ page }) => {
+  await page.getByRole('button', { name: 'Add operation' }).click();
+  await page.getByRole('button', { name: /^Subtract a shape/ }).click();
+  const inner = page.getByRole('group', { name: 'Subtract a shape: second shape' });
+  await expect(inner.getByRole('button', { name: /^Cylinder: / })).toHaveText('cylinder(6, 60, center=(1, 0, 24)),');
+  await inner.getByLabel('Radius, exact value').fill('4');
+  await page.keyboard.press('Enter');
+  await inner.getByRole('button', { name: 'Add to Cylinder' }).click();
+  await inner.getByRole('button', { name: /^Bend/ }).click();
+  await expect(inner.getByRole('button', { name: /^Cylinder: / })).toHaveText('cylinder(4, 60, center=(1, 0, 24))');
+  await expect(inner.getByRole('button', { name: /^Bend: / })).toHaveText('.bend(50, span=(-3, 5)),');
+  await page.getByRole('button', { name: /^Subtract a shape: / }).click();
+  await page.getByLabel('Soft seam, exact value').fill('2');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('smooth=2,')).toBeVisible();
+  // Another shape keeps the place, and the boat can go there too.
+  await inner.getByRole('button', { name: /^Cylinder: / }).click();
+  await inner.getByRole('combobox', { name: 'Shape' }).click();
+  await page.getByRole('option', { name: 'Torus' }).click();
+  await expect(inner.getByRole('button', { name: /^Torus: / })).toHaveText('torus(15, 4, center=(1, 0, 24))');
+  await page.reload();
+  await expect(inner.getByRole('button', { name: /^Torus: / })).toBeVisible();
+  await expect(page.getByText('from benchysdf import benchy, torus')).toBeVisible();
+  await page.getByRole('button', { name: 'Use Subtract a shape' }).click();
+  await expect(page.getByText('# .subtract(')).toBeVisible();
+});
+
+test('a shape can be the start, and exports under its name', async ({ page }) => {
+  await page.getByRole('combobox', { name: 'Start from' }).click();
+  await page.getByRole('option', { name: 'Box' }).click();
+  await expect(page.getByRole('button', { name: /^Box: / })).toHaveText('box((20, 20, 20), center=(0, 0, 10))');
+  await expect(page.getByText('from benchysdf import box', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Lettering')).toHaveCount(0);
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download STL' }).click();
+  expect((await wait).suggestedFilename()).toBe('box.stl');
+  await expect(page.getByText(/^20.0 × 20.0 × 20.0 mm, 8.00 cm³/)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
+});
+
 test('a wave never runs and moves along the same axis', async ({ page }) => {
   await page.getByRole('button', { name: 'Add operation' }).click();
   await page.getByRole('button', { name: /^Wave/ }).click();
@@ -156,8 +197,8 @@ test('an STL of the boat measures like the CAD model', async ({ page }) => {
   console.log(await page.getByText(/, read in/).textContent());
   // The file is centred on the bed, the CAD model is not. An offset does not care where the model is.
   for (const { name, ops, surface } of fixtures.filter((f: any) => ['inflate', 'shell', 'hollow'].includes(f.name))) {
-    const stack = ops.map(([id, values]: any) => defs.create(id, values)), moved = surface.map((x: number, i: number) => (i % 3 ? x : x - 0.82466));
-    const all = await page.evaluate(([stack, moved]) => Array.from((window as any).benchy.renderer.sample(stack, moved) as Float32Array, Math.abs), [stack, moved]);
+    const pipe = build({ ops }), moved = surface.map((x: number, i: number) => (i % 3 ? x : x - 0.82466));
+    const all = await page.evaluate(([pipe, moved]) => Array.from((window as any).benchy.renderer.sample(pipe, moved) as Float32Array, Math.abs), [pipe, moved] as any[]);
     all.sort((a, b) => a - b);
     const mean = all.reduce((a, b) => a + b) / all.length;
     console.log(name + ': mean ' + mean.toFixed(4) + ' max ' + all.at(-1)!.toFixed(3));

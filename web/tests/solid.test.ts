@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { bake } from '../src/lib/open';
-import { create, params, python, resize, unitFor } from '../src/lib/ops';
+import { create, MODEL, params, python, resize, unitFor } from '../src/lib/ops';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
 import { fromHalf, Solid } from '../src/lib/solid';
 import { ball, binary, cube } from './stl';
@@ -54,14 +54,14 @@ test('controls, examples and links follow the size of the model', () => {
   expect(params('inflate', 10)[0]).toMatchObject({ min: -15, max: 40, step: 0.5, value: 5 });
   expect(params('twist', 10)[0]).toMatchObject({ max: 0.4, value: 0.15 });
   expect(params('stretch', 10)).toEqual(params('stretch'));
-  for (const ops of Object.values(EXAMPLES)) for (const unit of [0.05, 0.2, 10]) {
-    const sized = resize(ops, unit);
-    expect(decode(encode({ model: 'original', ops: sized }), unit).ops).toEqual(sized);
+  for (const pipe of Object.values(EXAMPLES)) for (const unit of [0.05, 0.2, 10]) {
+    const sized = resize(pipe, unit);
+    expect(decode(encode({ model: 'original', ...sized }), unit)).toEqual({ model: 'original', ...sized });
   }
 });
 
 test('the program loads the file by name, whatever the name is', () => {
-  const base = { lo: [0, 0, 0], hi: [1, 1, 1] } as any, code = python(base, [create('twist')], 'original', 'my "part".STL');
+  const base = { lo: [0, 0, 0], hi: [1, 1, 1] } as any, code = python(base, { source: MODEL, ops: [create('twist')] }, 'original', 'my "part".STL');
   expect(code).toContain('from benchysdf import load\n');
   expect(code).toContain('    load("my \\"part\\".STL")\n    .twist(1.5)\n');
   expect(code).toContain('shape.save("my \\"part\\"-sdf.3mf")');

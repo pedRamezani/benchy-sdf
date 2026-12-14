@@ -9,7 +9,7 @@
   import type { Stats } from './lib/mesher';
   import MeshWorker from './lib/mesher.worker?worker&inline';
   import { open, type Opened } from './lib/open';
-  import { AXES, type Box, type Model, type Op, python, resize, stem } from './lib/ops';
+  import { AXES, type Box, MODEL, type Model, type Pipe, python, resize, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
@@ -22,7 +22,7 @@
   const unit = $derived(own?.data.unit ?? 1);
   const linked = decode(location.hash);
   let model = $state<Model>(linked.model);
-  let ops = $state<Op[]>(linked.ops);
+  let pipe = $state<Pipe>({ source: linked.source, ops: linked.ops });
   const base = $derived<Box>((own ? own.data.variants.original : boat?.variants[model])?.bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
@@ -107,26 +107,27 @@
   // The URL always describes the shape on screen.
   $effect(() => {
     if (own) return;
-    const hash = encode({ model, ops });
+    const hash = encode({ model, ...pipe });
     if (hash !== location.hash) window.history.replaceState(null, '', hash || location.pathname + location.search);
   });
 
-  function show(s: Shape) { model = s.model; ops = s.ops; }
+  function show({ model: m, ...rest }: Shape) { model = m; pipe = rest; }
+  const bare = (): Pipe => ({ source: MODEL, ops: [] });
   function remember() {
-    const now = encode({ model, ops });
+    const now = encode({ model, ...pipe });
     if (history.at(-1) !== now) history = [...history.slice(-99), now];
   }
   function undo() {
     let last = history.at(-1);
-    while (last !== undefined && last === encode({ model, ops })) { history = history.slice(0, -1); last = history.at(-1); }
+    while (last !== undefined && last === encode({ model, ...pipe })) { history = history.slice(0, -1); last = history.at(-1); }
     if (last === undefined) return;
     history = history.slice(0, -1);
     show(decode(last, unit));
   }
-  // Which example the operations are right now; undefined once they were changed. Follows undo and links too.
-  const same = (a: Op[], b: Op[]) => encode({ model: 'original', ops: a }) === encode({ model: 'original', ops: b });
-  const loaded = $derived(ops.length ? Object.keys(EXAMPLES).find((name) => same(resize(EXAMPLES[name], unit), ops)) : '');
-  function example(name: string) { remember(); ops = resize(EXAMPLES[name] ?? [], unit); }
+  // Which example the shape is right now; undefined once they were changed. Follows undo and links too.
+  const same = (a: Pipe, b: Pipe) => encode({ model: 'original', ...a }) === encode({ model: 'original', ...b });
+  const loaded = $derived(same(pipe, bare()) ? '' : Object.keys(EXAMPLES).find((name) => same(resize(EXAMPLES[name], unit), pipe)));
+  function example(name: string) { remember(); pipe = resize(EXAMPLES[name] ?? bare(), unit); }
 
   let opening = $state<number>();
   // The boat as it was, for the way back.
@@ -136,9 +137,9 @@
     opening = 0; note = '';
     try {
       const got = await open(file, matchMedia('(pointer: coarse)').matches, (t) => (opening = t));
-      if (!own) parked = { model, ops: $state.snapshot(ops) as Op[] };
+      if (!own) parked = { model, ...($state.snapshot(pipe) as Pipe) };
       renderer.load(got.data);
-      own = got; ops = []; history = []; slice = { ...slice, at: 0 };
+      own = got; pipe = bare(); history = []; slice = { ...slice, at: 0 };
       const { info, seconds } = got, size = info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))).join(' × ');
       const fixed = [info.holes && `${info.holes} ${info.holes > 1 ? 'holes' : 'hole'} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
       note = `${size} mm, ${info.triangles.toLocaleString('en')} triangles${fixed && `, ${fixed}`}, read in ${seconds.toFixed(1)} s`;
@@ -149,13 +150,13 @@
     if (!own || !boat) return;
     renderer?.load(boat);
     own = undefined; note = ''; history = []; slice = { ...slice, at: 0 };
-    show(parked ?? { model: 'original', ops: [] });
+    show(parked ?? { model: 'original', ...bare() });
   }
   function keys(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z' && !(e.target as HTMLElement).matches('input[type=number]')) { e.preventDefault(); undo(); }
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(python(base, ops, model, own?.name)); copied = 'Copied'; }
+    try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name)); copied = 'Copied'; }
     catch { copied = 'The browser blocked copying'; }
     setTimeout(() => (copied = ''), 2000);
   }
@@ -164,7 +165,7 @@
     if (!renderer || busy) return;
     busy = 0.01; note = '';
     try {
-      const grid = (renderer.use(model), await renderer.grid($state.snapshot(ops) as Op[], detail * unit, (t) => (busy = t * 0.6)));
+      const grid = (renderer.use(model), await renderer.grid($state.snapshot(pipe) as Pipe, detail * unit, (t) => (busy = t * 0.6)));
       busy = 0.7;
       const { file, stats } = await new Promise<{ file: ArrayBuffer; stats: Stats }>((ok, no) => {
         const w = new MeshWorker();
@@ -173,7 +174,7 @@
         w.postMessage(grid, [grid.values.buffer]);
       });
       if (!stats.triangles) throw new Error('nothing is left of the shape');
-      await save(`${stem(own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
+      await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
       note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${stats.triangles.toLocaleString('en')} triangles`;
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : e}`; }
     busy = 0;
@@ -204,7 +205,7 @@
 
   <main>
     <section class="stage" aria-label="Preview">
-      <Viewport {renderer} subject={own} {model} {ops} {slice} {covered} onfail={fail} bind:canvas />
+      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} onfail={fail} bind:canvas />
       {#if failed}
         <p class="state" role="alert">The preview stopped while {failed}. The Python on this page still works.</p>
       {:else if !renderer}
@@ -245,7 +246,7 @@
       </div>
       <div class="scroll" inert={phone && stop === 0}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
-        <Program {ops} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model {remember} onopen={openFile} onclose={closeFile} />
+        <Program {pipe} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model {remember} onopen={openFile} onclose={closeFile} />
       </div>
     </section>
   </main>

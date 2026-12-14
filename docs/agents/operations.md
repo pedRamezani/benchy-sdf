@@ -8,7 +8,12 @@ An operation shown in the app exists twice: a method in `src/benchysdf/sdf.py` a
    - Set `distorts` if the returned values are no longer mm, and `needsDistance` if the operation reads its input as mm.
    - If the Python default depends on the shape's bounds (`span`, `center`), print it explicitly. The app only estimates bounds, so relying on the default would give a different shape.
    - An operation along a curve returns its points from `path`; the GLSL reads them with `along(row, ...)` or `spot(row, t)`. `path.ts` must match `src/benchysdf/path.py`.
-3. Add `{"name", "ops", "code"}` to `web/tests/fixtures.json`, with `code` being the lines the app should print. An optional `"model"` picks a variant.
+3. Add `{"name", "ops", "code"}` to `web/tests/fixtures.json`, with `code` being the lines the app should print. Each entry of `ops` is `[id, values]`, plus for an operation that joins a list with the second shape: `[[shape, values], ...its ops]`. To start from a shape, give `source` (`[shape, values]`) and `start` (its printed line). An optional `"model"` picks a variant.
 4. Run `make fixtures`, then `make web-test`.
+
+## Shapes and nesting
+
+- A shape is a function in `shapes.py` and an entry in `SHAPES` in `ops.ts`, and needs a fixture like an operation. Its Python needs the formula and its triangles; add it to `SHAPES` in `tests/test_sdf.py`.
+- An operation with `joins` carries a second pipe in `other`. Its `glsl` gets that shape as `g`, its `box` gets that box. `plan()` walks the whole tree once and hands every operation and source a slot for its numbers; the panel, the code, the shader and the uniforms all read the plan.
 
 Changing what an existing operation does needs steps 1 to 4 too: rerun `make fixtures`, or the shader is tested against the old shape.

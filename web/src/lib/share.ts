@@ -1,10 +1,18 @@
-import { create, isNumber, MAX_OPS, type Model, MODELS, type Op, OPS, params, type Values } from './ops';
+import { create, isNumber, MAX_OPS, MODEL, type Model, MODELS, type Op, OPS, type Param, params, type Pipe, shape, SHAPES, type Source, type Values } from './ops';
 
-export interface Shape { model: Model; ops: Op[] }
+/** A pipe, and which boat `model` means in it. */
+export interface Shape extends Pipe { model: Model }
 
-/** The shape as a URL hash, so it can be bookmarked and sent: the model unless it is the original, then the stack. */
-export function encode({ model, ops }: Shape): string {
-  const hash = (model === 'original' ? '' : model) + (ops.length ? encodeURIComponent(JSON.stringify(ops.map((o) => [o.id, o.values, +o.on]))) : '');
+/** [source, ...operations]. The measured model is left out as a source, so a link without one starts from it. */
+const pack = ({ source, ops }: Pipe): unknown[] => [
+  ...(source.id === 'model' ? [] : [[source.id, source.values]]),
+  ...ops.map((o) => [o.id, o.values, +o.on, ...(o.other ? [pack(o.other)] : [])])
+];
+
+/** The shape as a URL hash, so it can be bookmarked and sent: the model unless it is the original, then the pipe. */
+export function encode({ model, ...pipe }: Shape): string {
+  const list = pack(pipe);
+  const hash = (model === 'original' ? '' : model) + (list.length ? encodeURIComponent(JSON.stringify(list)) : '');
   return hash && '#' + hash;
 }
 
@@ -12,38 +20,53 @@ export function encode({ model, ops }: Shape): string {
 export function decode(hash: string, unit = 1): Shape {
   const name = /^#([a-z_]*)/.exec(hash)?.[1] ?? '';
   const model = Object.hasOwn(MODELS, name) ? (name as Model) : 'original';
-  return { model, ops: stack(hash.slice(1 + name.length), unit) };
+  let raw: unknown;
+  try { raw = JSON.parse(decodeURIComponent(hash.slice(1 + name.length))); } catch { /* nothing but a model */ }
+  return { model, ...unpack(raw, unit, { left: MAX_OPS }) };
 }
 
-function stack(text: string, unit: number): Op[] {
-  let raw: unknown;
-  try { raw = JSON.parse(decodeURIComponent(text)); } catch { return []; }
-  if (!Array.isArray(raw)) return [];
-  const out: Op[] = [];
-  for (const item of raw.slice(0, MAX_OPS)) {
+function unpack(raw: unknown, unit: number, room: { left: number }): Pipe {
+  const list = Array.isArray(raw) ? raw : [], first = list[0];
+  let source: Source = MODEL;
+  if (Array.isArray(first) && typeof first[0] === 'string' && Object.hasOwn(SHAPES, first[0])) source = shape(first[0], checked(params(first[0], unit), first[1]), unit);
+  const ops: Op[] = [];
+  for (const item of list) {
     if (!Array.isArray(item) || typeof item[0] !== 'string' || !Object.hasOwn(OPS, item[0])) continue;
-    const given = (typeof item[1] === 'object' && item[1]) || {}, values: Values = {};
-    for (const p of params(item[0], unit)) {
-      const v = given[p.key];
-      if (isNumber(p) && typeof v === 'number' && Number.isFinite(v)) values[p.key] = Math.min(p.max, Math.max(p.min, v));
-      else if (!isNumber(p) && p.options.includes(v)) values[p.key] = v;
-    }
-    const op = { ...create(item[0], values, unit), on: item[2] !== 0 };
+    if (!room.left) break;
+    room.left--;
+    const values = checked(params(item[0], unit), item[1]), joins = OPS[item[0]].joins;
+    const op = { ...create(item[0], values, unit, joins && Array.isArray(item[3]) ? unpack(item[3], unit, room) : undefined), on: item[2] !== 0 };
     // Two choices that must differ but do not: fall back to both defaults.
     for (const p of OPS[op.id].params) if (!isNumber(p) && p.not && op.values[p.key] === op.values[p.not]) Object.assign(op.values, pickDefaults(op.id, [p.key, p.not]));
-    out.push(op);
+    ops.push(op);
   }
-  return out;
+  return { source, ops };
+}
+
+function checked(params: Param[], given: any): Values {
+  const values: Values = {};
+  for (const p of params) {
+    const v = (typeof given === 'object' && given)?.[p.key];
+    if (isNumber(p) && typeof v === 'number' && Number.isFinite(v)) values[p.key] = Math.min(p.max, Math.max(p.min, v));
+    else if (!isNumber(p) && p.options.includes(v)) values[p.key] = v;
+  }
+  return values;
 }
 
 const pickDefaults = (id: string, keys: string[]): Values => Object.fromEntries(OPS[id].params.filter((p) => keys.includes(p.key)).map((p) => [p.key, p.value]));
 
-export const EXAMPLES: Record<string, Op[]> = {
-  Twister: [create('stretch', { z: 1.5 }), create('twist', { rate: 1.2 })],
-  Gondola: [create('elongate', { x: 40 }), create('bend', { degrees: 60 })],
-  'Gyroid cutaway': [create('lattice', { cell: 8, wall: 1, skin: 1 }), create('cut', { axis: 'y', at: 0, keep: 'above' })],
-  'Rough sea': [create('wave', { along: 'x', toward: 'z', amplitude: 4, wavelength: 35 })],
-  'S-bend': [create('follow', { y1: 3, y2: -3, y3: 0, z2: 0, z3: 0 })],
-  'Two bows': [create('symmetrize', { axis: 'x', at: 0, keep: 'above' })],
-  Bubbly: [create('inflate', { r: 1 }), create('ripple', { amplitude: 0.9, wavelength: 5 })]
+const boat = (...ops: Op[]): Pipe => ({ source: MODEL, ops });
+const from = (source: Source, ...ops: Op[]): Pipe => ({ source, ops });
+export const EXAMPLES: Record<string, Pipe> = {
+  Twister: boat(create('stretch', { z: 1.5 }), create('twist', { rate: 1.2 })),
+  Gondola: boat(create('elongate', { x: 40 }), create('bend', { degrees: 60 })),
+  'Gyroid cutaway': boat(create('lattice', { cell: 8, wall: 1, skin: 1 }), create('cut', { axis: 'y', at: 0, keep: 'above' })),
+  'Rough sea': boat(create('wave', { along: 'x', toward: 'z', amplitude: 4, wavelength: 35 })),
+  'S-bend': boat(create('follow', { y1: 3, y2: -3, y3: 0, z2: 0, z3: 0 })),
+  'Two bows': boat(create('symmetrize', { axis: 'x', at: 0, keep: 'above' })),
+  Bubbly: boat(create('inflate', { r: 1 }), create('ripple', { amplitude: 0.9, wavelength: 5 })),
+  'Boat imprint': from(shape('box', { dx: 72, dy: 24, dz: 58, rounding: 3, y: 12, z: 24, x: 1 }), create('subtract', {}, 1, boat(create('inflate', { r: 0.2 })))),
+  'Twisted vase': from(shape('prism', { sides: 6, radius: 18, height: 60, z: 30 }), create('twist', { rate: 1.5 }),
+    create('subtract', {}, 1, from(shape('prism', { sides: 6, radius: 16, height: 60, z: 32 }), create('twist', { rate: 1.5 })))),
+  'Ship in a ring': boat(create('union', { smooth: 4 }, 1, from(shape('torus', { radius: 30, tube: 3, z: 6 }))))
 };

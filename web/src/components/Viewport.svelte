@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Model, Op } from '../lib/ops';
+  import type { Model, Pipe } from '../lib/ops';
   import type { Camera, Renderer, Slice } from '../lib/renderer';
 
-  let { renderer, subject, model, ops, slice, covered, onfail, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; ops: Op[]; slice: Slice; covered: number; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
+  let { renderer, subject, model, pipe, slice, covered, onfail, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; onfail: (e: unknown) => void; canvas?: HTMLCanvasElement } = $props();
 
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
   let settle: ReturnType<typeof setTimeout>, pinch = 0;
@@ -22,7 +22,7 @@
         wanted = undefined;
         await new Promise(requestAnimationFrame);
         renderer.use(model);
-        const compiled = renderer.draw(ops, cam, slice, q, covered), ms = await renderer.finished();
+        const compiled = renderer.draw(pipe, cam, slice, q, covered), ms = await renderer.finished();
         if (!compiled) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
       }
     } catch (e) { onfail(e); }
@@ -37,7 +37,7 @@
   $effect(() => {
     if (!renderer) return;
     void subject;
-    void JSON.stringify([model, ops, cam, slice, covered]);
+    void JSON.stringify([model, pipe, cam, slice, covered]);
     redraw();
   });
   onMount(() => {

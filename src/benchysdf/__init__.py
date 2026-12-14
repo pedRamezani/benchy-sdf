@@ -6,12 +6,13 @@
     b.stretch(z=1.5).twist(1.0).inflate(0.5)    # chain operations
     b.save("out.3mf")
 
-`load("part.stl")` gives the same for any other closed model.
+`load("part.stl")` gives the same for any other closed model, and `box`, `sphere`, `cylinder`, `capsule`,
+`cone`, `prism` and `torus` are shapes to start from or to put inside `union`, `subtract` and `intersect`.
 
 There are two kinds of field, and `.exact` tells you which one you hold:
 
 * MeshSDF (exact=True): true Euclidean distance everywhere. Rigid motions, stretch, twist, bend,
-  taper and deform move the surface and rebuild the field, so they stay exact.
+  taper and deform move the surface and rebuild the field, so they stay exact. The shapes are exact too.
 * Field (exact=False): the result of offsets, booleans and folds. The zero surface is right, but
   values away from it can underestimate the distance. Call `.redistance()` to get a true SDF.
 """
@@ -30,7 +31,7 @@ from benchysdf._native import i64 as _i64
 from benchysdf._native import ptr as _ptr
 from benchysdf.path import Path
 from benchysdf.sdf import SDF, BakedSDF, Field, MeshSDF
-from benchysdf.shapes import box, cylinder, sphere, torus
+from benchysdf.shapes import box, capsule, cone, cylinder, prism, sphere, torus
 
 __all__ = [
     "SDF",
@@ -41,8 +42,11 @@ __all__ = [
     "benchy",
     "benchy_baked",
     "box",
+    "capsule",
+    "cone",
     "cylinder",
     "load",
+    "prism",
     "sphere",
     "torus",
 ]

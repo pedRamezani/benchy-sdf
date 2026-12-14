@@ -132,35 +132,51 @@ class SDF:
         return self.inflate(r).redistance(voxel).inflate(-r)
 
     # --- booleans and blends ------------------------------------------------------------------
+    def _pair(self, other: SDF, smooth) -> tuple[SDF, SDF]:
+        """Both shapes, in mm if a blend is going to compare their distances."""
+        return (self._measured(), other._measured()) if smooth > 0 else (self, other)
+
+    def __or__(self, other: SDF) -> Field:
+        return self.union(other)
+
+    def __and__(self, other: SDF) -> Field:
+        return self.intersect(other)
+
+    def __sub__(self, other: SDF) -> Field:
+        return self.subtract(other)
+
     def union(self, other: SDF, smooth=0.0) -> Field:
-        """Merge. smooth > 0 blends the seam, adding at most smooth / 4 mm."""
+        """Merge. smooth > 0 blends the seam, adding at most smooth / 4 mm. Also written a | b."""
+        one, two = self._pair(other, smooth)
 
         def f(p):
-            a, b = self(p), other(p)
+            a, b = one(p), two(p)
             return np.minimum(a, b) - _smooth(a, b, smooth)
 
         lo = np.minimum(self.bounds[0], other.bounds[0]) - smooth / 4
         hi = np.maximum(self.bounds[1], other.bounds[1]) + smooth / 4
-        return Field(f, [lo, hi], shrunk=self.shrunk or other.shrunk)
+        return Field(f, [lo, hi], shrunk=one.shrunk or two.shrunk)
 
     def intersect(self, other: SDF, smooth=0.0) -> Field:
-        """Keep what both share."""
+        """Keep what both share. Also written a & b."""
+        one, two = self._pair(other, smooth)
 
         def f(p):
-            a, b = self(p), other(p)
+            a, b = one(p), two(p)
             return np.maximum(a, b) + _smooth(a, b, smooth)
 
         lo, hi = np.maximum(self.bounds[0], other.bounds[0]), np.minimum(self.bounds[1], other.bounds[1])
-        return Field(f, [lo, hi], shrunk=self.shrunk or other.shrunk)
+        return Field(f, [lo, hi], shrunk=one.shrunk or two.shrunk)
 
     def subtract(self, other: SDF, smooth=0.0) -> Field:
-        """Cut `other` away."""
+        """Cut `other` away. Also written a - b."""
+        one, two = self._pair(other, smooth)
 
         def f(p):
-            a, b = self(p), -other(p)
+            a, b = one(p), -two(p)
             return np.maximum(a, b) + _smooth(a, b, smooth)
 
-        return Field(f, self.bounds, shrunk=self.shrunk or other.shrunk)
+        return Field(f, self.bounds, shrunk=one.shrunk or two.shrunk)
 
     def xor(self, other: SDF) -> Field:
         """Keep what exactly one of the two covers."""
@@ -274,34 +290,48 @@ class SDF:
             F = F[:, ::-1]
         return MeshSDF(W, F, robust)
 
-    def affine(self, matrix, offset=(0, 0, 0)) -> MeshSDF:
+    def _moved(self, M, o) -> Field:
+        """This field carried along by a motion that only turns, mirrors, moves or scales evenly."""
+        s = np.cbrt(abs(np.linalg.det(M)))
+        box = np.stack(np.meshgrid(*self.bounds.T, indexing="ij"), -1).reshape(-1, 3) @ M.T + o
+        f = Field(lambda p: s * self((p - o) @ M / s**2), [box.min(0), box.max(0)], shrunk=self.shrunk)
+        f.exact = self.exact
+        return f
+
+    def affine(self, matrix, offset=(0, 0, 0)) -> SDF:
+        """p -> matrix @ p + offset. Keeps the kind of field, unless it changes proportions: then it is rebuilt."""
         M, o = np.asarray(matrix, float), np.asarray(offset, float)
         if abs(np.linalg.det(M)) < 1e-12:
             raise ValueError("matrix is singular")
+        S = M.T @ M
+        if not isinstance(self, MeshSDF) and np.allclose(
+            S, np.eye(3) * np.trace(S) / 3, rtol=0, atol=1e-12 * np.trace(S)
+        ):
+            return self._moved(M, o)
         # An affine map cannot make a surface cross itself.
         m = self.to_mesh()
         return m.deform(lambda p: p @ M.T + o, robust=m.robust)
 
-    def translate(self, x=0.0, y=0.0, z=0.0) -> MeshSDF:
+    def translate(self, x=0.0, y=0.0, z=0.0) -> SDF:
         return self.affine(np.eye(3), (x, y, z))
 
-    def rotate(self, axis, degrees, center=(0, 0, 0)) -> MeshSDF:
+    def rotate(self, axis, degrees, center=(0, 0, 0)) -> SDF:
         """axis: 'x', 'y', 'z' or any 3-vector."""
         R, c = _mesh.rotation(axis, degrees), np.asarray(center, float)
         return self.affine(R, c - R @ c)
 
-    def scale(self, s) -> MeshSDF:
+    def scale(self, s) -> SDF:
         return self.affine(np.eye(3) * s)
 
-    def stretch(self, x=1.0, y=1.0, z=1.0) -> MeshSDF:
+    def stretch(self, x=1.0, y=1.0, z=1.0) -> SDF:
         return self.affine(np.diag([x, y, z]))
 
-    def mirror(self, axis: Axis = "x") -> MeshSDF:
+    def mirror(self, axis: Axis = "x") -> SDF:
         M = np.eye(3)
         M[AXES[axis], AXES[axis]] = -1
         return self.affine(M)
 
-    def on_bed(self) -> MeshSDF:
+    def on_bed(self) -> SDF:
         """Centre on the z axis with the lowest point at z = 0."""
         m = self.to_mesh()
         lo, hi = m.bounds

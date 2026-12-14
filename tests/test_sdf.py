@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import benchysdf
-from benchysdf import MeshSDF, Path, benchy, benchy_baked, box, cylinder, sphere, torus
+from benchysdf import MeshSDF, Path, benchy, benchy_baked, box, capsule, cone, cylinder, prism, sphere, torus
 from benchysdf._mesh import check_closed, volume
 from benchysdf._native import core, i64, ptr
 
@@ -118,7 +118,7 @@ def test_path_passes_through_its_points_with_a_square_frame():
 
 
 def test_sweep_of_a_sphere_is_a_capsule():
-    s = sphere((0, 0, 0), 5).sweep([(0, 0, 0), (20, 0, 0)])
+    s = sphere(5).sweep([(0, 0, 0), (20, 0, 0)])
     p = cloud(s, 20000)
     axis = np.c_[np.clip(p[:, 0], 0, 20), np.zeros((len(p), 2))]
     true = np.linalg.norm(p - axis, axis=1) - 5
@@ -161,7 +161,7 @@ def test_redistance(b):
 
 
 def test_booleans():
-    s = sphere((0, 0, 0), 5).subtract(box((0, -9, -9), (9, 9, 9))).redistance(0.2)
+    s = sphere(5).subtract(box((9, 18, 18), (4.5, 0, 0))).redistance(0.2)
     assert s(np.array([[-2.0, 0, 0], [2.0, 0, 0]])) == pytest.approx([-2, 2], abs=0.02)
     assert volume(s.V, s.F) == pytest.approx(2 / 3 * np.pi * 125, rel=0.01)
 
@@ -186,13 +186,13 @@ FIELDS = {
     "hollow": lambda s: s.hollow(1),
     "lattice": lambda s: s.lattice(8, 1, 1),
     "ripple": lambda s: s.ripple(0.5, 6),
-    "union": lambda s: s.union(sphere((20, 0, 20), 9), smooth=4),
-    "intersect": lambda s: s.intersect(sphere((0, 0, 20), 20), smooth=4),
-    "subtract": lambda s: s.subtract(sphere((0, 0, 20), 12), smooth=4),
-    "xor": lambda s: s.xor(sphere((0, 0, 20), 12)),
+    "union": lambda s: s.union(sphere(9, (20, 0, 20)), smooth=4),
+    "intersect": lambda s: s.intersect(sphere(20, (0, 0, 20)), smooth=4),
+    "subtract": lambda s: s.subtract(sphere(12, (0, 0, 20)), smooth=4),
+    "xor": lambda s: s.xor(sphere(12, (0, 0, 20))),
     "cut": lambda s: s.cut("z", 20, "below"),
-    "morph": lambda s: s.morph(sphere((0, 0, 20), 20), 0.5),
-    "transition": lambda s: s.transition(box((-20, -15, 0), (20, 15, 48)), "x"),
+    "morph": lambda s: s.morph(sphere(20, (0, 0, 20)), 0.5),
+    "transition": lambda s: s.transition(box((40, 30, 48), (0, 0, 24)), "x"),
     "elongate": lambda s: s.elongate(x=20, z=5),
     "sweep": lambda s: s.sweep([(0, 0, 0), (25, 12, 0), (50, 0, 15)], step=0.5),
     "symmetrize": lambda s: s.symmetrize("x", 0, "below"),
@@ -246,7 +246,7 @@ def test_robust_and_fast_signs_agree(b):
 
 def test_offset_after_a_shrunk_field_is_in_mm():
     """ripple divides its values by a safety factor; inflating by 1 must still add 1 mm."""
-    s = box((-10, -10, -10), (10, 10, 10)).ripple(1.0, 8.0)
+    s = box(20).ripple(1.0, 8.0)
     assert s.shrunk
     assert s.cut("z", 0).shrunk
     grown = s.inflate(1.0)
@@ -263,7 +263,7 @@ def test_elongate_keeps_the_ends(b):
 
 
 def test_lattice_wall_thickness():
-    s = box((0, 0, 0), (40, 40, 40)).lattice(cell=10, wall=1)
+    s = box(40, (20, 20, 20)).lattice(cell=10, wall=1)
     n = 100
     t = (np.arange(n) + 0.5) * 40 / n
     filled = (s(np.stack(np.meshgrid(t, t, t), -1)) < 0).mean()
@@ -272,19 +272,108 @@ def test_lattice_wall_thickness():
 
 
 def test_double_offsets():
-    cube = box((0, 0, 0), (10, 10, 10))
+    cube = box(10, (5, 5, 5))
     r = 2.0
     # Distance from the sharp corner to a sphere-rounded one, good to about one voxel.
     assert cube.round_edges(r, 0.2)(np.zeros((1, 3)))[0] == pytest.approx((np.sqrt(3) - 1) * r, abs=0.25)
-    ell = cube.union(box((0, 0, 0), (20, 10, 4))).fill_creases(r, 0.2)
+    ell = cube.union(box((20, 10, 4), (10, 5, 2))).fill_creases(r, 0.2)
     assert ell(np.array([[10 + 0.3, 5, 4 + 0.3]]))[0] < 0
 
 
-def test_primitives_are_exact():
-    for s in (sphere((1, 2, 3), 4), cylinder((1, 2, 3), 4, 6, "x"), torus((1, 2, 3), 6, 2, "y")):
-        m = s.redistance(0.15)
-        p = cloud(s, 5000)
-        np.testing.assert_allclose(s(p), m(p), atol=0.1)
+pi, at = np.pi, (1, 2, 3)
+SHAPES = {  # with the volume and the size they must have
+    "box": (box((4, 6, 8), at), 192, (4, 6, 8)),
+    "cube": (box(5), 125, (5, 5, 5)),
+    "round box": (box((4, 6, 8), at, rounding=1), 4 * 6 * 8 - (4 - pi) * (2 + 4 + 6) - (8 - 4 / 3 * pi), (4, 6, 8)),
+    "sphere": (sphere(4, at), 4 / 3 * pi * 64, (8, 8, 8)),
+    "cylinder": (cylinder(4, 6, "x", at), pi * 96, (6, 8, 8)),
+    "capsule": (capsule(2, 10, "y", at), pi * 4 * 6 + 4 / 3 * pi * 8, (4, 10, 4)),
+    "ball capsule": (capsule(2, 3), 4 / 3 * pi * 8, (4, 4, 4)),
+    "cone": (cone(4, 0, 6, "y", at), pi * 32, (8, 6, 8)),
+    "cut cone": (cone(2, 5, 6, "z", at), pi * 2 * (4 + 25 + 10), (10, 10, 6)),
+    "prism": (
+        prism(6, 3, 5, "z", at),
+        6 * 9 * np.tan(pi / 6) * 5,
+        (12 / np.sqrt(3) * np.cos(pi / 6), 12 / np.sqrt(3), 5),
+    ),
+    "triangle": (prism(3, 2, 5, "x", at), 3 * 4 * np.tan(pi / 3) * 5, None),
+    "torus": (torus(6, 2, "y", at), 2 * pi**2 * 24, (16, 4, 16)),
+}
+
+
+@pytest.mark.parametrize("name", SHAPES)
+def test_shapes_are_exact(name):
+    s, solid, size = SHAPES[name]
+    m = s.to_mesh()
+    assert s.exact
+    assert_true_sdf(m, 1000)
+    p = np.concatenate([cloud(s, 5000), on_surface(m, 2000)])
+    np.testing.assert_allclose(s(p), m(p), atol=0.006)
+    assert m.volume == pytest.approx(solid, rel=5e-3)
+    assert (s.bounds[0] - 1e-9 <= m.bounds[0]).all() and (m.bounds[1] <= s.bounds[1] + 1e-9).all()
+    if size:
+        np.testing.assert_allclose(np.ptp(m.bounds, axis=0), size, atol=0.01)
+
+
+@pytest.mark.parametrize("name", SHAPES)
+def test_moving_a_shape_keeps_its_formula(name):
+    s = SHAPES[name][0]
+    moved = s.rotate((1, 2, 3), 40).mirror("y").scale(1.5).translate(5, -3, 2)
+    assert moved.exact and not isinstance(moved, MeshSDF)
+    m = s.to_mesh().rotate((1, 2, 3), 40).mirror("y").scale(1.5).translate(5, -3, 2)
+    p = cloud(m, 5000)
+    np.testing.assert_allclose(moved(p), m(p), atol=0.01)
+    np.testing.assert_allclose(moved.to_mesh()(p), m(p), atol=1e-9)
+
+
+def test_moving_any_field_does_not_mesh_it(b):
+    s = b.hollow(1).union(sphere(9, (20, 0, 20)), smooth=3)
+    p = cloud(s, 5000)
+    np.testing.assert_allclose(
+        s.translate(1, 2, 3).rotate("z", 90)(np.c_[-p[:, 1] - 2, p[:, 0] + 1, p[:, 2] + 3]), s(p), atol=1e-9
+    )
+
+
+def test_a_deformed_shape_keeps_sharp_edges(tmp_path):
+    assert len(box(20).mesh()[1]) == 16
+    s = box((10, 10, 30)).twist(3)
+    assert s.volume == pytest.approx(3000, rel=2e-3)
+    corner = np.array([5, 5, 0]) @ np.eye(3)
+    assert abs(s(corner)) < 1e-3  # no rounding at the edge, which passes here untwisted
+    assert box((10, 20, 30)).stretch(x=2).to_mesh().volume == pytest.approx(12000)
+    assert cone(5, 2, 9).save(tmp_path / "a.3mf")["size_mm"] == pytest.approx([10, 10, 9], abs=0.02)
+
+
+def test_shapes_refuse_nonsense():
+    for make in (
+        lambda: box((1, 0, 1)),
+        lambda: box(2, rounding=1.1),
+        lambda: sphere(-1),
+        lambda: cone(0, 0),
+        lambda: prism(2),
+        lambda: torus(2, 2),
+    ):
+        with pytest.raises(ValueError, match=r"must be|needs"):
+            make()
+
+
+def test_operators_and_nested_pipes(b):
+    hole = cylinder(6, 60).bend(30).translate(z=20)
+    p = cloud(b, 5000)
+    np.testing.assert_array_equal((b - hole)(p), b.subtract(hole)(p))
+    np.testing.assert_array_equal((b | hole)(p), b.union(hole)(p))
+    np.testing.assert_array_equal((b & hole)(p), b.intersect(hole)(p))
+    mould = box((70, 40, 56), (0, 0, 24)).subtract(b.inflate(0.2))
+    np.testing.assert_array_equal(mould(p) < 0, (box((70, 40, 56), (0, 0, 24))(p) < 0) & (b(p) > 0.2))
+
+
+def test_blend_reads_mm_after_a_shrunk_field():
+    """The seam must not depend on the safety factor that ripple put into the values."""
+    flat, ball = box((20, 20, 10)).ripple(1e-6, 1e-5), sphere(5, (0, 0, 8))
+    assert flat.shrunk
+    p = np.array([[4.5, 0, 5.2], [5.0, 0, 5.3], [0, 4.8, 5.1]])
+    want = box((20, 20, 10)).union(ball, smooth=3)(p)
+    np.testing.assert_allclose(flat.union(ball, smooth=3)(p), want, atol=0.05)
 
 
 def read_stl(path):

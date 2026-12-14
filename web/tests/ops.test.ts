@@ -1,23 +1,25 @@
 import { expect, test } from 'vitest';
 import { mesh, stl } from '../src/lib/mesher';
-import { approximate, boxes, create, lines, MAX_OPS, modelWith, type Op, OPS, python } from '../src/lib/ops';
+import { count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES } from '../src/lib/ops';
+import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
+import { build } from './build';
 import fixtures from './fixtures.json';
 
 const base = { lo: [-29.176499, -15.502432, 0], hi: [30.825824, 15.50241, 48] } as any;
-const build = (ops: any): Op[] => ops.map(([id, values]: [string, any]) => create(id, values));
+const boat = (...ops: Op[]): Pipe => ({ source: MODEL, ops });
 
-test.each(fixtures)('prints the Python that was verified: $name', ({ ops, code }) => {
-  expect(lines(base, build(ops))).toEqual(code);
+test.each(fixtures)('prints the Python that was verified: $name', (f: any) => {
+  expect(lines(base, build(f)).join('\n')).toBe([f.start ?? 'benchy()', ...f.code].join('\n'));
 });
 
-test('every operation has a parity fixture', () => {
-  const covered = new Set(fixtures.flatMap((f: any) => f.ops.map((o: any) => o[0])));
-  expect([...covered].sort()).toEqual(Object.keys(OPS).sort());
+test('every operation and shape has a parity fixture', () => {
+  const covered = new Set(fixtures.flatMap((f: any) => [f.source?.[0], ...f.ops.map((o: any) => o[0])]).filter(Boolean));
+  expect([...covered].sort()).toEqual([...Object.keys(OPS), ...Object.keys(SHAPES)].sort());
 });
 
-test.each(fixtures)('bounding box contains the shape: $name', ({ ops, surface }) => {
-  const box = boxes(base, build(ops)).at(-1)!;
+test.each(fixtures)('bounding box contains the shape: $name', (f: any) => {
+  const { box } = plan(base, build(f)), { surface } = f;
   surface.forEach((x: number, i: number) => {
     expect(x).toBeGreaterThanOrEqual(box.lo[i % 3] - 0.02);
     expect(x).toBeLessThanOrEqual(box.hi[i % 3] + 0.02);
@@ -25,33 +27,38 @@ test.each(fixtures)('bounding box contains the shape: $name', ({ ops, surface })
 });
 
 test('the printed program starts from the chosen model', () => {
-  expect(python(base, [], 'filled')).toContain('\n    benchy(filled=True)\n)');
-  expect(python(base, [], 'filled_no_text')).toContain('benchy(text=False, filled=True)');
+  expect(python(base, boat(), 'filled')).toContain('\n    benchy(filled=True)\n)');
+  expect(python(base, boat(), 'filled_no_text')).toContain('benchy(text=False, filled=True)');
   expect(modelWith(false, true)).toBe('filled_no_text');
 });
 
 test('switched-off operations are commented out and change nothing', () => {
   const ops = [create('stretch', { z: 2 }), create('twist')];
   ops[0].on = false;
-  expect(python(base, ops)).toContain('\n    # .stretch(z=2)\n    .twist(1.5)\n)');
-  expect(boxes(base, ops)[1]).toEqual(base);
+  expect(python(base, boat(...ops))).toContain('\n    # .stretch(z=2)\n    .twist(1.5)\n)');
+  expect(plan(base, boat(...ops)).stages[0].after).toEqual(base);
 });
 
 test('offsets are flagged approximate only after a deformation', () => {
-  expect(approximate([create('inflate'), create('twist'), create('rotate'), create('inflate'), create('shell')])).toEqual([false, false, false, true, false]);
+  const rough = (...ops: Op[]) => plan(base, boat(...ops)).stages.map((s) => s.rough.map(Number).join(''));
+  expect(rough(create('inflate'), create('twist'), create('rotate'), create('inflate'), create('shell'))).toEqual(['00', '00', '00', '10', '00']);
+  // A hard join reads no mm and passes the distortion of either shape on; a soft one needs both corrected.
+  const twisted = { source: shape('box'), ops: [create('twist')] };
+  expect(rough(create('subtract', {}, 1, twisted), create('inflate'))).toEqual(['00', '10']);
+  expect(rough(create('subtract', { smooth: 1 }, 1, twisted), create('inflate'))).toEqual(['01', '00']);
 });
 
 test('a shape survives the URL', () => {
-  for (const ops of Object.values(EXAMPLES)) for (const model of ['original', 'filled'] as const) expect(decode(encode({ model, ops }))).toEqual({ model, ops });
-  expect(encode({ model: 'original', ops: [] })).toBe('');
-  expect(encode({ model: 'no_text', ops: [] })).toBe('#no_text');
+  for (const pipe of Object.values(EXAMPLES)) for (const model of ['original', 'filled'] as const) expect(decode(encode({ model, ...pipe }))).toEqual({ model, ...pipe });
+  expect(encode({ model: 'original', ...boat() })).toBe('');
+  expect(encode({ model: 'no_text', ...boat() })).toBe('#no_text');
   const off = [create('cut', { axis: 'x' })];
   off[0].on = false;
-  expect(decode(encode({ model: 'original', ops: off })).ops).toEqual(off);
+  expect(decode(encode({ model: 'original', ...boat(...off) })).ops).toEqual(off);
 });
 
 test('a broken or hostile URL is cleaned up', () => {
-  expect(decode('#%')).toEqual({ model: 'original', ops: [] });
+  expect(decode('#%')).toEqual({ model: 'original', ...boat() });
   expect(decode('#{}').ops).toEqual([]);
   expect(decode('#constructor').model).toBe('original');
   const stack = (x: unknown) => decode('#' + encodeURIComponent(JSON.stringify(x))).ops;
@@ -60,6 +67,48 @@ test('a broken or hostile URL is cleaned up', () => {
   expect(stack([['cut', { axis: 'x");x("', at: 'y' }, 1]])).toEqual([create('cut')]);
   expect(stack(Array(50).fill(['twist', {}, 1]))).toHaveLength(MAX_OPS);
   expect(stack([['wave', { along: 'y', toward: 'y' }, 1]])).toEqual([create('wave')]);
+});
+
+test('nested pipes are cleaned up and counted like the rest', () => {
+  const read = (x: unknown) => decode('#' + encodeURIComponent(JSON.stringify(x)));
+  const pipe = read([['box', { dx: 1e9, x: '1)' }], ['subtract', { smooth: -4 }, 1, [['prism', { sides: 99, axis: '");' }], ['nope'], ['twist', {}, 0]]], ['sphere', {}]]);
+  expect(pipe.source).toEqual(shape('box', { dx: 120 }));
+  expect(pipe.ops).toEqual([create('subtract', {}, 1, { source: shape('prism', { sides: 12 }), ops: [{ ...create('twist'), on: false }] })]);
+  let deep: unknown[] = [];
+  for (let i = 0; i < 60; i++) deep = [['subtract', {}, 1, deep], ['twist', {}, 1]];
+  expect(count(read(deep))).toBe(MAX_OPS);
+  expect(uniforms(plan(base, read(deep))).length).toBe(8 * (2 * MAX_OPS + 1));
+  // Links from before shapes could be combined.
+  expect(read([['twist', { rate: 2 }, 1]])).toEqual({ model: 'original', ...boat(create('twist', { rate: 2 })) });
+});
+
+test('nested lines stay valid Python when some are switched off', () => {
+  const off = { ...create('twist'), on: false }, inner = { source: shape('sphere', { z: 0 }), ops: [create('shell'), off] };
+  const text = python(base, boat({ ...create('subtract', { smooth: 1 }, 1, inner) }, { ...create('union', {}, 1, inner), on: false }));
+  expect(text).toBe(`from benchysdf import benchy, sphere
+
+shape = (
+    benchy()
+    .subtract(
+        sphere(10)
+        .shell(0.8),
+        # .twist(1.5)
+        smooth=1,
+    )
+    # .union(
+    #     sphere(10)
+    #     .shell(0.8),
+    #     # .twist(1.5)
+    # )
+)
+shape.save("benchy.3mf")
+`);
+});
+
+test('moving a slider never changes the shader, except to or from a hard seam', () => {
+  const twisted = (smooth: number, rate: number) => field(plan(base, boat(create('twist', { rate }), create('union', { smooth }, 1, { source: shape('box', { dx: rate * 9 }), ops: [] }))));
+  expect(twisted(1, 1)).toBe(twisted(5, 2));
+  expect(twisted(0, 1)).not.toBe(twisted(5, 1));
 });
 
 function sample(f: (x: number, y: number, z: number) => number, n: number, voxel: number) {

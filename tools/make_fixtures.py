@@ -20,7 +20,10 @@ cases = json.loads(PATH.read_text())
 rng = np.random.default_rng(0)
 for case in cases:
     boat = benchysdf.benchy(**VARIANTS[case.get("model", "original")])
-    shape = eval(f"boat{''.join(case['code'])}")  # our own file, not user input
+    names = {**vars(benchysdf), "benchy": lambda boat=boat: boat}
+    shape = eval(
+        "\n".join(["(", case.get("start", "benchy()"), *case["code"], ")"]), names
+    )  # our own file, not user input
     V, F = shape.mesh(0.3)
     v = V[F]
     area = np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1)

@@ -1,19 +1,27 @@
-import { approximate, type Box, boxes, MAX_OPS, type Op, OPS } from './ops';
+import { MAX_SLOTS, OPS, type Plan, SHAPES, type Stage } from './ops';
 import { NODES, path } from './path';
 
 /** Each correction multiplies the cost by seven, so only this many are applied in one shape. */
 const MAX_CORRECTIONS = 2;
-export const SLOTS = 8;
+/** Numbers per operation or source, kept in two vec4. */
+const SLOTS = 8;
 
 const HEAD = `#version 300 es
 #define NODES ${NODES}
 precision highp float; precision highp int; precision highp sampler3D; precision highp isampler3D; precision highp sampler2D;
 uniform sampler3D atlas, coarse; uniform isampler3D index;
-uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float size, unit; uniform float u[96]; uniform sampler2D paths;
+uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float size, unit; uniform vec4 u[${MAX_SLOTS * SLOTS / 4}]; uniform sampler2D paths;
 
 // Singular value of a shear of the given strength: how much it can shorten a distance.
 float shear(float h) { return 2. / (h + sqrt(h * h + 4.)); }
 vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+
+// How far a soft seam of width k moves the surface, see _smooth() in sdf.py.
+float soft(float a, float b, float k) { if (k <= 0.) return 0.; float h = max(k - abs(a - b), 0.) / k; return h * h * k * .25; }
+// Distance to a corner from how far a point is beyond each of its two sides.
+float corner(vec2 q) { return length(max(q, 0.)) + min(max(q.x, q.y), 0.); }
+// The axis (0, 1 or 2) becomes z.
+vec3 axial(vec3 p, float axis) { return axis == 0. ? p.yzx : axis == 1. ? p.zxy : p; }
 
 // Curves of the operations that need one: three rows each, for position, tangent and up. t runs from 0 to 1.
 vec3 look(int y, float t) {
@@ -25,7 +33,7 @@ void along(int row, float t, out vec3 X, out vec3 T, out vec3 U) {
   X = look(row * 3, t); T = normalize(look(row * 3 + 1, t)); U = normalize(look(row * 3 + 2, t));
 }
 
-// The untransformed boat: fine bricks near the surface, a coarse grid elsewhere, a lower bound outside.
+// The measured model, as it is: fine bricks near the surface, a coarse grid elsewhere, a lower bound outside.
 float f0(vec3 p) {
   vec3 w = (p - origin) / size, q = clamp(w, vec3(0), vec3(dim)); float o = length(w - q) * size, d;
   ivec3 c = min(ivec3(q), dim - 1); int id = texelFetch(index, c.zyx, 0).r;
@@ -48,35 +56,55 @@ const correction = (name: string, f: string) => `float ${name}(vec3 p) {
 }
 `;
 
-/** GLSL for the whole stack, ending in `float map(vec3 p)`. */
-export function field(ops: Op[]): string {
-  const approx = approximate(ops);
-  let src = HEAD, prev = 'f0', corrections = 0;
-  ops.forEach((op, i) => {
-    if (!op.on) return;
-    if (approx[i] && corrections++ < MAX_CORRECTIONS) { src += correction(`n${i}`, prev); prev = `n${i}`; }
-    src += `float f${i + 1}(vec3 p) { ${OPS[op.id].glsl(prev, (k) => `u[${i * SLOTS + k}]`, i)} }\n`;
-    prev = `f${i + 1}`;
-  });
-  return `${src}float map(vec3 p) { return ${prev}(p); }\n`;
+/** GLSL for a pipe and everything nested in it, ending in `float map(vec3 p)`. Equal text means nothing to recompile. */
+export function field(p: Plan): string {
+  let src = HEAD, corrections = 0;
+  const u = (slot: number) => (i: number) => `u[${slot * 2 + (i >> 2)}].${'xyzw'[i & 3]}`;
+  const correct = (f: string, wanted: boolean) => {
+    if (!wanted || corrections++ >= MAX_CORRECTIONS) return f;
+    src += correction(`n${corrections}`, f);
+    return `n${corrections}`;
+  };
+  // Functions come before the ones that call them, so a nested pipe is written out first.
+  const pipe = (p: Plan): string => {
+    let f = 'f0';
+    if (p.source.id !== 'model') src += `float ${(f = `s${p.slot}`)}(vec3 p) { ${SHAPES[p.source.id].glsl(u(p.slot))} }\n`;
+    for (const { op, slot, other, rough } of p.stages) {
+      if (!op.on) continue;
+      const g = other ? correct(pipe(other), rough[1]) : '';
+      f = correct(f, rough[0]);
+      src += `float f${slot}(vec3 p) { ${OPS[op.id].glsl(f, u(slot), slot, g)} }\n`;
+      f = `f${slot}`;
+    }
+    return f;
+  };
+  const last = pipe(p);
+  return `${src}float map(vec3 p) { return ${last}(p); }\n`;
 }
 
-export function uniforms(base: Box, ops: Op[]): Float32Array {
-  const out = new Float32Array(96), b = boxes(base, ops);
-  ops.forEach((op, i) => out.set(OPS[op.id].uniforms(op.values, b[i]), i * SLOTS));
+/** Every operation in use, nested ones too. */
+const all = (p: Plan): Stage[] => p.stages.flatMap((s) => (s.op.on ? [s, ...(s.other ? all(s.other) : [])] : []));
+
+export function uniforms(p: Plan): Float32Array {
+  const out = new Float32Array(MAX_SLOTS * SLOTS);
+  const sources = (p: Plan) => {
+    if (p.source.id !== 'model') out.set(SHAPES[p.source.id].uniforms(p.source.values), p.slot * SLOTS);
+    for (const s of p.stages) if (s.other) sources(s.other);
+  };
+  sources(p);
+  for (const { op, slot, before } of all(p)) out.set(OPS[op.id].uniforms(op.values, before), slot * SLOTS);
   return out;
 }
 
-/** RGBA texels for the `paths` texture, NODES wide and three rows per operation, or nothing if no operation has a curve. */
-export function paths(base: Box, ops: Op[]): Float32Array | undefined {
-  if (!ops.some((o) => o.on && OPS[o.id].path)) return;
-  const out = new Float32Array(NODES * MAX_OPS * 3 * 4), b = boxes(base, ops);
-  ops.forEach((op, i) => {
-    const points = op.on && OPS[op.id].path?.(op.values, b[i]);
-    if (!points) return;
-    const c = path(points);
-    [c.position, c.tangent, c.up].forEach((row, r) => row.forEach((v, j) => out.set(v, ((i * 3 + r) * NODES + j) * 4)));
-  });
+/** RGBA texels for the `paths` texture, NODES wide and three rows per slot, or nothing if no operation has a curve. */
+export function paths(p: Plan): Float32Array | undefined {
+  const curved = all(p).filter((s) => OPS[s.op.id].path);
+  if (!curved.length) return;
+  const out = new Float32Array(NODES * MAX_SLOTS * 3 * 4);
+  for (const { op, slot, before } of curved) {
+    const c = path(OPS[op.id].path!(op.values, before));
+    [c.position, c.tangent, c.up].forEach((row, r) => row.forEach((v, j) => out.set(v, ((slot * 3 + r) * NODES + j) * 4)));
+  }
   return out;
 }
 

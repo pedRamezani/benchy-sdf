@@ -2,8 +2,9 @@
 
 Svelte 5 with runes and Vite, no SvelteKit.
 
-- `ops.ts` defines the operations, `shader.ts` turns a list of them into GLSL, `renderer.ts` draws and samples on the GPU, `mesher.ts` makes the STL in a worker, `share.ts` keeps the shape in the URL.
-- Only adding, removing, reordering or toggling an operation recompiles the shader. Parameter values go through the `u` uniform array, 8 per operation. Curves (`path` in `ops.ts`, built by `path.ts`) go through a small texture.
+- `ops.ts` defines the operations and shapes, `shader.ts` turns a list of them into GLSL, `renderer.ts` draws and samples on the GPU, `mesher.ts` makes the STL in a worker, `share.ts` keeps the shape in the URL.
+- A shape is a `Pipe`: a source and its operations, some of which hold another `Pipe`. `Program.svelte` prints the frame, `Steps.svelte` draws one pipe and calls itself for nested ones.
+- The shader is recompiled only when its text changes: operations added, removed, reordered or switched, not slider moves. Parameter values go through the `u` uniform array, 8 numbers per operation or source. Curves (`path` in `ops.ts`, built by `path.ts`) go through a small texture.
 - `npm run build` writes `viewer.html` at the repo root with the data embedded, so it opens without a server. `npm run dev` fetches `public/benchy.bin` instead.
 - Values from the URL end up in printed Python. `decode()` in `share.ts` must keep clamping numbers and checking choices against `OPS`.
 

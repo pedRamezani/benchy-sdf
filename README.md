@@ -31,11 +31,28 @@ b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your o
 
 | Kind | Operations | Distance afterwards |
 |---|---|---|
-| Place | translate, rotate, scale, mirror, on_bed, affine, repeat | exact |
+| Place | translate, rotate, scale, mirror, on_bed, affine, repeat | same as before |
 | Deform | stretch, twist, bend, bend_linear, bend_radial, taper, wave, follow, deform | exact |
 | Offset | inflate, shell, hollow, lattice, ripple, displace, round_edges, fill_creases | surface right, distance a safe lower bound |
-| Combine | union, intersect, subtract (each with `smooth=`), xor, morph, transition, sweep | same |
+| Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
 | Cut and fold | cut, elongate, symmetrize | same |
+
+## Shapes to combine
+
+`box`, `sphere`, `cylinder`, `capsule`, `cone`, `prism` and `torus` are exact and take every operation the boat does. Start from one, or put it, with its own operations, inside another shape:
+
+```python
+from benchysdf import benchy, box, cylinder, prism
+
+benchy().subtract(cylinder(6, 60, center=(1, 0, 24)).bend(50), smooth=2).save("hole.3mf")
+box((72, 24, 58), rounding=3, center=(1, 12, 24)).subtract(benchy().inflate(0.2)).save("imprint.3mf")
+nut = prism(6, 5.5 / 2, 2.4)  # an M3 nut: 5.5 mm across the flats
+benchy() - nut.translate(z=1.2)
+```
+
+Sizes are in mm and come first, then `axis` and `center`. Twisting, stretching or saving a shape keeps its edges sharp. Once shapes are combined, the result is meshed at `voxel` when it is saved or deformed.
+
+In the viewer these are **Add a shape**, **Subtract a shape** and **Keep the overlap**. The second shape can be any of these, or the boat or your STL again. One STL can be open at a time.
 
 ## Models
 
