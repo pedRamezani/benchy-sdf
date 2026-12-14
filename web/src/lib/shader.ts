@@ -1,5 +1,5 @@
 import { LENS } from './camera';
-import { MAX_SLOTS, OPS, type Plan, SHAPES, type Stage } from './ops';
+import { MAX_SLOTS, measures, OPS, type Plan, SHAPES, type Stage } from './ops';
 import { NODES, path } from './path';
 
 /** Each correction multiplies the cost by seven, so only this many are applied in one shape. */
@@ -7,8 +7,9 @@ const MAX_CORRECTIONS = 2;
 /** Numbers per operation or source, kept in two vec4. */
 const SLOTS = 8;
 
-const HEAD = `#version 300 es
-#define NODES ${NODES}
+/** SMOOTH is only worth its cost where an operation can put the surface outside the bricks. */
+const HEAD = (smooth: boolean) => `#version 300 es
+${smooth ? '#define SMOOTH\n' : ''}#define NODES ${NODES}
 precision highp float; precision highp int; precision highp sampler3D; precision highp isampler3D; precision highp sampler2D;
 uniform sampler3D atlas, coarse; uniform isampler3D index;
 uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float size, unit; uniform vec4 u[${MAX_SLOTS * SLOTS / 4}]; uniform sampler2D paths;
@@ -34,15 +35,43 @@ void along(int row, float t, out vec3 X, out vec3 T, out vec3 U) {
   X = look(row * 3, t); T = normalize(look(row * 3 + 1, t)); U = normalize(look(row * 3 + 2, t));
 }
 
+#ifdef SMOOTH
+// The coarse grid as a cubic spline, in eight reads. Straight lines between its points would show as stairs wherever
+// a wide seam or an offset puts the surface out here.
+float wide(vec3 x) {
+  vec3 n = vec3(dim.zyx * 2 + 1), i = floor(x), f = x - i, g = 1. - f;
+  vec3 a = g * g * g / 6., b = 2. / 3. - .5 * f * f * (2. - f), d = f * f * f / 6., c = 1. - a - b - d, l = a + b, h = c + d;
+  vec3 p = (i - .5 + b / l) / n, q = (i + 1.5 + d / h) / n;
+  vec4 v = vec4(texture(coarse, p).r, texture(coarse, vec3(p.xy, q.z)).r, texture(coarse, vec3(p.x, q.y, p.z)).r, texture(coarse, vec3(p.x, q.yz)).r);
+  vec4 w = vec4(texture(coarse, vec3(q.x, p.yz)).r, texture(coarse, vec3(q.x, p.y, q.z)).r, texture(coarse, vec3(q.xy, p.z)).r, texture(coarse, q).r);
+  v = v * l.x + w * h.x; v.xy = v.xy * l.y + v.zw * h.y;
+  return v.x * l.z + v.y * h.z;
+}
+
+// Whether there is no brick here.
+bool bare(ivec3 c) { return any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, dim)) || texelFetch(index, c.zyx, 0).r < 0; }
+#else
+float wide(vec3 x) { return texture(coarse, (x + .5) / vec3(dim.zyx * 2 + 1)).r; }
+#endif
+
 // The measured model, as it is: fine bricks near the surface, a coarse grid elsewhere, a lower bound outside.
 float f0(vec3 p) {
   vec3 w = (p - origin) / size, q = clamp(w, vec3(0), vec3(dim)); float o = length(w - q) * size, d;
   ivec3 c = min(ivec3(q), dim - 1); int id = texelFetch(index, c.zyx, 0).r;
   if (id >= 0) {
-    float M = float(B + 1);
+    float M = float(B + 1); vec3 l = q - vec3(c);
     vec3 cell = vec3(id % perRow, (id / perRow) % perRow, id / (perRow * perRow));
-    d = texture(atlas, (cell * M + (q - vec3(c)).zyx * float(B) + .5) / (float(perRow) * M)).r;
-  } else d = texture(coarse, (q.zyx * 2. + .5) / vec3(dim.zyx * 2 + 1)).r;
+    d = texture(atlas, (cell * M + l.zyx * float(B) + .5) / (float(perRow) * M)).r;
+#ifdef SMOOTH
+    // The two do not agree to the last hundredth of a mm, so fade over in the last part of the outermost bricks.
+    vec3 near = max(abs(l - .5) * 4. - 1., 0.); ivec3 s = ivec3(step(.5, l)) * 2 - 1;
+    if (near.x > 0. && !bare(c + ivec3(s.x, 0, 0))) near.x = 0.;
+    if (near.y > 0. && !bare(c + ivec3(0, s.y, 0))) near.y = 0.;
+    if (near.z > 0. && !bare(c + ivec3(0, 0, s.z))) near.z = 0.;
+    float k = max(near.x, max(near.y, near.z));
+    if (k > 0.) d = mix(d, wide(q.zyx * 2.), k * k * (3. - 2. * k));
+#endif
+  } else d = wide(q.zyx * 2.);
   return o > 0. ? sqrt(d * d + o * o) : d;
 }
 `;
@@ -60,7 +89,7 @@ const correction = (name: string, f: string, reach: string) => `float ${name}(ve
 
 /** GLSL for a pipe and everything nested in it, ending in `float map(vec3 p)`. Equal text means nothing to recompile. */
 export function field(p: Plan): string {
-  let src = HEAD, corrections = 0;
+  let src = HEAD(all(p).some((s) => measures(s.op))), corrections = 0;
   const u = (slot: number) => (i: number) => `u[${slot * 2 + (i >> 2)}].${'xyzw'[i & 3]}`;
   const correct = (f: string, wanted: boolean, reach: string) => {
     if (!wanted || corrections++ >= MAX_CORRECTIONS) return f;
@@ -116,7 +145,7 @@ export const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.), 0, 1); }`;
 
 export const VIEW = `
-uniform vec3 eye, center; uniform mat3 cam; uniform vec3 res; uniform float radius, slice, bed; uniform int axis; uniform bool distorted;
+uniform vec3 eye, center; uniform mat3 cam; uniform vec3 res; uniform float radius, slice, bed; uniform int axis; uniform bool distorted; uniform vec2 shift;
 out vec4 frag;
 
 vec3 grad(vec3 p, float e) {
@@ -137,7 +166,7 @@ float grid(vec2 p) {
   return max(max(l.x, l.y) * .16, max(o.x, o.y) * .45) * (1. - smoothstep(bed * .7, bed * 1.5, length(p)));
 }
 void main() {
-  vec2 uv = (gl_FragCoord.xy * 2. - vec2(res.x, res.y + res.z)) / min(res.x, res.y - res.z); vec3 rd = normalize(cam * vec3(uv * ${LENS}, -1.));
+  vec2 uv = ((gl_FragCoord.xy + shift) * 2. - vec2(res.x, res.y + res.z)) / min(res.x, res.y - res.z); vec3 rd = normalize(cam * vec3(uv * ${LENS}, -1.));
   vec4 col = vec4(0);
   vec3 oc = eye - center; float b = dot(oc, rd), disc = b * b - dot(oc, oc) + radius * radius;
   float t0 = 0., t1 = -1.; if (disc > 0.) { t0 = max(0., -b - sqrt(disc)); t1 = -b + sqrt(disc); }

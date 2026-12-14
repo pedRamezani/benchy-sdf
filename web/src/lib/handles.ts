@@ -64,6 +64,8 @@ export function places(base: Box, pipe: Pipe): Place[] {
 }
 
 /** Where something is, and putting it elsewhere. */
+/** Which place the open line belongs to: the first line of a pipe, one of the lines that place it, or a Move elsewhere. */
+export const opened = (all: Place[], item?: Source | Op): number => (item ? all.findIndex((p) => p.item === item || (p.placed && placing(p.pipe).includes(item as Op))) : -1);
 export const where = (p: Place): Vec3 => (p.placed ? stance(p.pipe).move : coords(p.item));
 export function put(p: Place, move: Vec3, unit: number, room?: number): boolean {
   if (p.placed) return settle(p.pipe, { turns: stance(p.pipe).turns, move }, unit, room);

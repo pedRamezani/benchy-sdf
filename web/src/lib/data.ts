@@ -1,3 +1,4 @@
+import { fromHalf } from './solid';
 import type { Box, Model, Vec3 } from './ops';
 
 export interface Variant { bounds: Box; coarse: Uint16Array; index: Int32Array }
@@ -34,17 +35,49 @@ export function unpack(small: Int8Array, large: Int16Array, out: Int16Array, [n,
   }
 }
 
+const word = new Float32Array(1), bits = new Uint32Array(word.buffer);
+/** The half float closest to a number, as its 16 bits. */
+export function half(x: number): number {
+  word[0] = x;
+  const sign = (bits[0] >>> 16) & 0x8000, size = bits[0] & 0x7fffffff, e = (size >>> 23) - 112;
+  return sign | (e > 0 ? ((e << 23 | (size & 0x7fffff)) + 0x1000) >> 13 : Math.round(Math.abs(x) * 2 ** 24));
+}
 /** Turns whole numbers of `unit` mm into half floats, in place. */
 function halves(values: Int16Array, unit: number): Uint16Array {
-  const table = new Uint16Array(65536), f = new Float32Array(1), bits = new Uint32Array(f.buffer);
-  for (let v = 1; v < 32768; v++) {
-    f[0] = v * unit;
-    const e = (bits[0] >> 23) - 112;
-    const h = e > 0 ? ((e << 23 | (bits[0] & 0x7fffff)) + 0x1000) >> 13 : Math.round(f[0] * 2 ** 24);
-    table[v] = h; table[65536 - v] = h | 0x8000;
-  }
+  const table = new Uint16Array(65536);
+  for (let v = 1; v < 32768; v++) { table[v] = half(v * unit); table[65536 - v] = half(-v * unit); }
   const out = new Uint16Array(values.buffer, values.byteOffset, values.length);
   for (let i = 0; i < out.length; i++) out[i] = table[out[i]];
+  return out;
+}
+
+/**
+ * Weights for which a cubic spline passes through the given samples, see wide() in shader.ts. Without this it would
+ * round off every bend. Per line this solves (c[i - 1] + 4 c[i] + c[i + 1]) / 6 = s[i] between two ends that stay as they are.
+ * That also makes sharp folds ripple, so from `near` to twice that far from the surface it gives way to the samples,
+ * which round a fold by a few hundredths of a mm instead.
+ */
+let numbers: Float32Array | undefined;
+export function spline(samples: Uint16Array, dim: number[], near = Infinity): Uint16Array {
+  numbers ??= Float32Array.from({ length: 65536 }, (_, h) => fromHalf(h));
+  const c = new Float32Array(samples.length), jump = [dim[1] * dim[2], dim[2], 1], most = Math.max(...dim), k = new Float32Array(most);
+  for (let i = 0; i < c.length; i++) c[i] = numbers[samples[i]];
+  for (let i = 1; i < most; i++) k[i] = 1 / (4 - k[i - 1]);
+  for (let a = 0; a < 3; a++) {
+    const step = jump[a], n = dim[a];
+    if (n < 3) continue;
+    for (let from = 0; from < c.length; from++) {
+      if (Math.floor(from / step) % n) { from += step * (n - 1) - 1; continue; }
+      let i = from;
+      for (let j = 1; j < n - 1; j++) { i += step; c[i] = (6 * c[i] - (j === n - 2 ? c[i + step] : 0) - c[i - step]) * k[j]; }
+      for (let j = n - 3; j > 0; j--) { i -= step; c[i] -= k[j] * c[i + step]; }
+    }
+  }
+  const out = new Uint16Array(c.length);
+  for (let i = 0; i < out.length; i++) {
+    const s = numbers[samples[i]], k = near === Infinity ? 1 : Math.min(1, Math.max(0, 2 - Math.abs(s) / near));
+    out[i] = half(s + (c[i] - s) * k);
+  }
   return out;
 }
 

@@ -96,6 +96,6 @@ Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The model is CC0. The fonts inside `viewer.html` (Geologica, Atkinson Hyperlegible Mono) are under the SIL Open Font License 1.1.
+MIT, see [LICENSE](LICENSE). The model is CC0. The fonts inside `viewer.html` (Geologica, Atkinson Hyperlegible Mono) are under the SIL Open Font License 1.1. Its icons are from [Lucide](https://lucide.dev) (ISC).
 
 Contributing, or working with a coding agent: start at [AGENTS.md](AGENTS.md).

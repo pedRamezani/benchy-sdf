@@ -1,5 +1,5 @@
 import { type Camera, look, middle } from './camera';
-import type { FieldData } from './data';
+import { type FieldData, spline } from './data';
 import { type Box, MAX_SLOTS, type Model, type Pipe, plan, type Plan, type Vec3 } from './ops';
 import { NODES } from './path';
 import { field, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
@@ -17,6 +17,8 @@ export class Renderer {
   private bounds!: Box;
   private data!: FieldData;
   private textures: WebGLTexture[] = [];
+  /** The coarse grid of each variant seen so far, as spline weights. */
+  private weights = new Map<Uint16Array, Uint16Array>();
 
   constructor(private canvas: HTMLCanvasElement, data: FieldData) {
     const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
@@ -36,7 +38,7 @@ export class Renderer {
     const gl = this.gl;
     this.textures.forEach((t) => gl.deleteTexture(t));
     for (const p of [this.view, this.sampler]) if (p) gl.deleteProgram(p.id); // they hold the old grid's numbers
-    this.textures = []; this.view = this.sampler = this.model = undefined; this.data = data;
+    this.textures = []; this.weights.clear(); this.view = this.sampler = this.model = undefined; this.data = data;
     const { B, count, dim: [x, y, z] } = data, M = B + 1, per = Math.ceil(Math.cbrt(count));
     this.texture(0, gl.R16F, per * M, per * M, per * M, gl.LINEAR);
     // One upload per layer of bricks: tens of thousands of small ones can stall a phone.
@@ -61,9 +63,10 @@ export class Renderer {
   /** Switch to another variant of the boat. All share one brick atlas, so only the two small grids change. */
   use(model: Model) {
     if (model === this.model) return;
-    const { gl, data: { variants, dim: [x, y, z] } } = this, v = variants[model];
+    const { gl, data: { variants, size, dim: [x, y, z] } } = this, v = variants[model], weights = this.weights.get(v.coarse) ?? spline(v.coarse, [x, y, z].map((n) => 2 * n + 1), size);
+    this.weights.set(v.coarse, weights);
     gl.activeTexture(gl.TEXTURE1);
-    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, 2 * z + 1, 2 * y + 1, 2 * x + 1, gl.RED, gl.HALF_FLOAT, v.coarse);
+    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, 2 * z + 1, 2 * y + 1, 2 * x + 1, gl.RED, gl.HALF_FLOAT, weights);
     gl.activeTexture(gl.TEXTURE2);
     gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, z, y, x, gl.RED_INTEGER, gl.INT, v.index);
     this.model = model;
@@ -130,8 +133,8 @@ export class Renderer {
     return performance.now() - from;
   }
 
-  /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left, or the point `aim` is. Returns whether a shader was compiled. */
-  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3): boolean {
+  /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left, or the point `aim` is. `pass` counts the pictures of the same view that are averaged to smooth the edges. Returns whether a shader was compiled. */
+  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3, pass = 0): boolean {
     const { gl, canvas } = this;
     const shape = plan(this.bounds, pipe), key = field(shape), fresh = !this.view || key !== this.key;
     if (!this.view || fresh) { this.view = this.compile(key + VIEW, this.view); this.key = key; }
@@ -150,7 +153,11 @@ export class Renderer {
     gl.uniform3f(at.res, w, h, covered * s);
     gl.uniform1i(at.axis, slice.on ? slice.axis : -1); gl.uniform1f(at.slice, slice.at);
     gl.uniform1i(at.distorted, +shape.distorted); gl.uniform1f(at.bed, Math.max(60 * this.data.unit, Math.hypot(center[0], center[1]) + radius));
+    // Each picture looks through another spot of the pixel. Spread by the R2 sequence, the first in the middle.
+    gl.uniform2f(at.shift, ...([0.7549, 0.5698].map((a) => ((0.5 + pass * a) % 1) - 0.5) as [number, number]));
+    if (pass) { gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, 1 / (pass + 1)); }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
     return fresh;
   }
 

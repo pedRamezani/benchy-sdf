@@ -1,13 +1,27 @@
-<script lang="ts">
+<script lang="ts" module>
+  /*! Icons: Lucide, ISC License, Copyright (c) Lucide Contributors, https://lucide.dev/license */
+  // Copied from https://icon-sets.iconify.design/lucide/ so that nothing is fetched at run time.
   const PATHS = {
-    up: 'M4 10l4-4 4 4', down: 'M4 6l4 4 4-4', remove: 'M4.5 4.5l7 7m0-7l-7 7', add: 'M8 3.5v9M3.5 8h9', check: 'M3.5 8.5l3 3 6-7',
-    on: 'M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM8 6.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3z',
-    undo: 'M6 3.5L3 6.5l3 3M3.500 6.500H9a3.500 3.500 0 010 7H6', redo: 'M10 3.500l3 3-3 3M12.500 6.500H7a3.500 3.500 0 000 7h3',
-    off: 'M3 3l10 10M6.5 4.2A6 6 0 018 4c3.800 0 6 4 6 4a10 10 0 01-1.800 2.200M4 5.500A10 10 0 002 8s2.200 4 6 4a6 6 0 002.300-.45'
+    up: 'm18 15l-6-6l-6 6', down: 'm6 9l6 6l6-6', remove: 'M18 6L6 18M6 6l12 12', add: 'M5 12h14m-7-7v14', check: 'M20 6L9 17l-5-5',
+    on: 'M2.062 12.348a1 1 0 0 1 0-.696a10.75 10.75 0 0 1 19.876 0a1 1 0 0 1 0 .696a10.75 10.75 0 0 1-19.876 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+    off: 'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575a1 1 0 0 1 0 .696a10.8 10.8 0 0 1-1.444 2.49m-6.41-.679a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151a1 1 0 0 1 0-.696a10.75 10.75 0 0 1 4.446-5.143M2 2l20 20',
+    undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11', redo: 'm15 14l5-5l-5-5M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13',
+    move: 'M5 3v16h16M5 19l6-6M2 6l3-3l3 3m10 10l3 3l-3 3',
+    turn: 'm15.194 13.707l3.814 1.86l-1.86 3.814m-.676-11.853A5 10 0 1 0 13 21.798M21.798 11A10 5 0 1 0 19 15.57',
+    download: 'M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5l5-5',
+    copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+    open: 'm6 14l1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'
   };
+</script>
+
+<script lang="ts">
   let { name }: { name: keyof typeof PATHS } = $props();
 </script>
 
-<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <path d={PATHS[name]} />
 </svg>
+
+<style>
+  svg { flex: none; }
+</style>

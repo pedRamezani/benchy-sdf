@@ -50,6 +50,37 @@ test('building a shape writes the code and the URL, and undo takes it back', asy
   await expect(line).toHaveText('# .twist(2)');
 });
 
+test('scrolling over a number changes it in steps, scrolling the panel past it does not', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 }); // so that the panel scrolls
+  await page.getByRole('button', { name: 'Add operation' }).click();
+  await page.getByRole('button', { name: /^Twist/ }).click();
+  const line = page.getByRole('button', { name: /^Twist: / }), field = page.getByLabel('Rate, exact value'), panel = page.locator('.scroll');
+  const before = await line.textContent(), start = Number(await field.inputValue()), step = Number(await field.getAttribute('step'));
+  await field.hover();
+  await page.waitForTimeout(400);
+  const top = await panel.evaluate((n) => n.scrollTop);
+  for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+  await expect.poll(async () => Number(await field.inputValue())).toBeCloseTo(start + 3 * step, 6);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => Number(await field.inputValue())).toBeCloseTo(start + 2 * step, 6);
+  expect(await panel.evaluate((n) => n.scrollTop)).toBe(top);
+  // One gesture is one thing to undo.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(line).toHaveText(before!);
+  // A gesture that began elsewhere keeps scrolling.
+  await page.waitForTimeout(400);
+  await line.hover();
+  await page.mouse.wheel(0, -5);
+  await field.hover();
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(100);
+  await expect(line).toHaveText(before!);
+});
+
+test('undo and redo are round', async ({ page }) => {
+  for (const name of ['Undo', 'Redo']) { const b = (await page.getByRole('button', { name }).boundingBox())!; expect(b.width).toBe(b.height); }
+});
+
 test('choosing a model changes the code and can be undone', async ({ page }) => {
   await page.getByLabel('Filled solid').check();
   await page.getByLabel('Lettering').uncheck();

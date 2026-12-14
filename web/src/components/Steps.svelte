@@ -75,14 +75,14 @@
           {#if desk.file !== undefined}<button type="button" class="btn" disabled={desk.opening} onclick={desk.onclose}>Back to Benchy</button>{/if}
           <!-- No `accept`: phones do not know .stl and would grey the files out. -->
           <input bind:this={picker} type="file" name="stl" hidden aria-label="STL file" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) desk.onopen(f); }} />
-          <button type="button" class="btn" disabled={desk.opening} onclick={() => picker!.click()}>Open STL</button>
+          <button type="button" class="btn" disabled={desk.opening} onclick={() => picker!.click()}><Icon name="open" />Open STL</button>
         {/if}
       </div>
     {/if}
     {#if desk.open === pipe.source && SHAPES[pipe.source.id]}
       <div class="controls" {...edits}>
         {#each params(pipe.source.id, desk.unit) as param (param.key)}
-          <Control {param} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
+          <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
         {/each}
       </div>
     {/if}
@@ -109,7 +109,7 @@
             <div class="controls" {...edits}>
               {#if open}<p class="hint">{def.hint}</p>{/if}
               {#each params(op.id, desk.unit) as param (param.key)}
-                <Control {param} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
+                <Control {param} remember={desk.remember} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
               {/each}
               {#if def.warn?.(op.values, stage.before)}<p class="hint" role="status">{def.warn(op.values, stage.before)}</p>{/if}
               {#if stage.rough.some(Boolean)}<p class="hint">After a deformation this preview is approximate. The Python result is measured exactly.</p>{/if}

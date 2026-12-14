@@ -8,6 +8,7 @@
   import { type FieldData, load } from './lib/data';
   import type { Stats } from './lib/mesher';
   import MeshWorker from './lib/mesher.worker?worker&inline';
+  import { opened, places } from './lib/handles';
   import { open, type Opened } from './lib/open';
   import Icon from './components/Icon.svelte';
   import { AXES, type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
@@ -27,6 +28,8 @@
   const base = $derived<Box>((own ? own.data.variants.original : boat?.variants[model])?.bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
   // The line of code that is open for editing, which is also what has arms in the preview.
   let selected = $state<Op | Source>();
+  let turn = $state(false);
+  const placeable = $derived.by(() => { const all = places(base, pipe); return all[opened(all, selected)]?.placed; });
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
   let history = $state.raw<string[]>([]);
@@ -226,21 +229,22 @@
     <div class="export">
       {#if !phone}{@render details()}{/if}
       <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={download}>
-        {busy ? `Meshing ${Math.round(busy * 100)}%` : 'Download STL'}
+        {#if !busy}<Icon name="download" />{/if}{busy ? `Meshing ${Math.round(busy * 100)}%` : 'Download STL'}
       </button>
     </div>
   </header>
 
   <main>
     <section class="stage" aria-label="Preview">
-      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} {base} {unit} bind:selected {remember} onfail={fail} onfull={() => (note = `A shape can have ${MAX_OPS} operations, and placing this would need one more.`)} bind:canvas />
+      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} {base} {unit} bind:selected bind:turn {remember} onfail={fail} onfull={() => (note = `A shape can have ${MAX_OPS} operations, and placing this would need one more.`)} bind:canvas />
       {#if failed}
         <p class="state" role="alert">The preview stopped while {failed}. The Python on this page still works.</p>
       {:else if !renderer}
         <p class="state" role="status">Unpacking the distance field</p>
       {/if}
       <p class="note" role="status">{opening === undefined ? note : `Measuring the distance field, ${Math.round(opening * 100)}%`}</p>
-      <div class="slice ticks" class:on={slice.on} inert={phone && stop === 2}>
+      <div class="tools" inert={phone && stop === 2}>
+        <div class="slice ticks" class:on={slice.on}>
           <label class="toggle"><input type="checkbox" name="slice" bind:checked={slice.on} />Slice</label>
           {#if slice.on}
             <Select label="Across" hideLabel value={slice.axis} options={AXES.map((axis, i) => ({ value: i, label: axis }))} onchange={(i) => (slice.axis = i)} />
@@ -248,6 +252,13 @@
             <output>{slice.at.toFixed(1)} mm</output>
           {/if}
         </div>
+        {#if placeable}
+          <div class="mode" role="group" aria-label="Handles">
+            <button type="button" aria-pressed={!turn} onclick={() => (turn = false)}><Icon name="move" />Move</button>
+            <button type="button" aria-pressed={turn} onclick={() => (turn = true)}><Icon name="turn" />Turn</button>
+          </div>
+        {/if}
+      </div>
     </section>
 
     {#if !phone}
@@ -270,7 +281,7 @@
         {:else}
           <h2>Python</h2>
         {/if}
-        <button type="button" class="btn" onclick={copy}>{copied || 'Copy Python'}</button>
+        <button type="button" class="btn" onclick={copy}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
       <div class="scroll" inert={phone && stop === 0}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
@@ -285,13 +296,23 @@
   header { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); background: var(--color-paper-2); }
   h1 { font-size: var(--text-lg); margin-right: var(--space-md); white-space: nowrap; }
   .back { display: flex; gap: var(--space-xs); }
-  .back .btn { padding: 0 var(--space-sm); }
+  .back .btn { width: 36px; padding: 0; }
+  @media (pointer: coarse) { .back .btn { width: 44px; } }
   .export { display: flex; align-items: center; gap: var(--space-md); margin-left: auto; }
   main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); min-height: 0; }
   .stage { position: relative; min-width: 0; min-height: 0; overflow: clip; }
   .state { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-xl); color: var(--color-muted); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
   .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
-  .slice.ticks { position: absolute; left: var(--space-md); bottom: var(--space-md); display: grid; grid-template-columns: auto; align-items: center; gap: var(--space-sm); max-width: calc(100% - 2 * var(--space-md)); padding: var(--space-2xs) var(--space-md); background: var(--color-paper); font-size: var(--text-sm); }
+  /* One row; without room for both, the handles go above the slice. */
+  .tools { position: absolute; left: var(--space-md); right: var(--space-md); bottom: var(--space-md); display: flex; flex-wrap: wrap-reverse; align-items: center; gap: var(--space-sm); pointer-events: none; }
+  .tools > * { pointer-events: auto; }
+  .mode { display: flex; font-size: var(--text-sm); }
+  .mode button { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-muted); background: var(--color-paper); color: var(--color-ink-2); font: inherit; cursor: pointer; }
+  .mode button:first-child { border-radius: var(--radius-card) 0 0 var(--radius-card); }
+  .mode button:last-child { margin-left: -1px; border-radius: 0 var(--radius-card) var(--radius-card) 0; }
+  .mode button:hover { background: var(--color-paper-3); }
+  .mode button[aria-pressed="true"] { background: var(--color-ink-2); color: var(--color-paper); }
+  .slice.ticks { position: relative; display: grid; grid-template-columns: auto; align-items: center; gap: var(--space-sm); max-width: 100%; padding: var(--space-2xs) var(--space-md); background: var(--color-paper); font-size: var(--text-sm); }
   .slice.on { grid-template-columns: auto auto minmax(0, 1fr) 4.8rem; width: 34rem; }
   .slice input[type='range'] { width: 100%; }
   output { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-ink-2); text-align: right; white-space: nowrap; }
@@ -320,7 +341,7 @@
   .phone .state { bottom: var(--head); }
   .phone .note { top: calc(var(--space-3xl) - var(--space-lg)); }
   /* Stops rising where the boat does, so the sheet slides over it instead of pushing it into the header. */
-  .phone .slice.ticks { bottom: calc(var(--covered) + var(--space-sm)); }
+  .phone .tools { bottom: calc(var(--covered) + var(--space-sm)); }
   .phone .panel { position: absolute; inset: auto 0 0; z-index: var(--z-raised); height: var(--full); border: 0; border-top: 1px solid var(--color-rule-2); transform: translateY(calc(var(--full) - var(--shown))); }
   .phone .head { gap: var(--space-md); height: var(--head); padding-block: 0; }
   .phone h2 { flex: 1; max-width: none; height: 100%; }

@@ -1,25 +1,23 @@
 <script lang="ts">
   import { type Camera, type Frame, look, project } from '../lib/camera';
-  import { facing, places, placing, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
+  import { facing, opened, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
   import { AXES, type Box, count, MAX_OPS, type NumberParam, type Op, params, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
 
   /** A dot on every shape that can be moved. The one that is open for editing also gets an arm per axis, or rings to turn it. */
-  let { base, pipe, unit, cam, frame, aim, selected = $bindable(), remember, hold, release, onfull }: { base: Box; pipe: Pipe; unit: number; cam: Camera; frame: Frame; aim: Vec3; selected?: Op | Source; remember: () => void; /** Keep the picture still. */ hold: () => void; release: () => void; onfull: () => void } = $props();
+  let { base, pipe, unit, cam, frame, aim, selected = $bindable(), turn = $bindable(), remember, hold, release, onfull }: { base: Box; pipe: Pipe; unit: number; cam: Camera; frame: Frame; aim: Vec3; selected?: Op | Source; turn: boolean; remember: () => void; /** Keep the picture still. */ hold: () => void; release: () => void; onfull: () => void } = $props();
 
   type Dot = [number, number];
   const ARM = 64, SHORTEST = 14, RING = 62, OUTSIDE = 1.4;
   const view = $derived(look(cam, aim, plan(base, pipe).start));
   const all = $derived(places(base, pipe));
-  // Open is the first line of a pipe, one of the lines that place it, or a Move elsewhere.
-  const active = $derived(selected ? all.findIndex((p) => p.item === selected || (p.placed && placing(p.pipe).includes(selected as Op))) : -1);
+  const active = $derived(opened(all, selected));
   // A shape on its own has nothing to be placed against, so it only gets a dot when it is open.
   const shown = $derived(all.map((place, i) => ({ place, i, ...project(view, frame, place.at) })).filter(({ place, i }) => i === active || (place.placed && all.some((p) => p.nested))));
   const on = $derived(shown.find(({ i }) => i === active));
 
-  let wish = $state(false);
-  const turning = $derived(wish && !!on?.place.placed);
+  const turning = $derived(turn && !!on?.place.placed);
   // Opening the line of a rotation asks for rings, that of a Move for arms.
-  $effect(() => { const id = (selected as Op | undefined)?.id; if (id === 'rotate') wish = true; else if (id === 'translate') wish = false; });
+  $effect(() => { const id = (selected as Op | undefined)?.id; if (id === 'rotate') turn = true; else if (id === 'translate') turn = false; });
 
   /** Where the dot of one place would be on the screen if it were moved. */
   function shower(i: number) {
@@ -54,9 +52,9 @@
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const was = i === active, turn = turning && k !== undefined;
+    const was = i === active;
     pull = { from: [e.clientX, e.clientY], was, go: () => false };
-    held = { i, k, turn, moving: false, text: '' };
+    held = { i, k, turn: turning && k !== undefined, moving: false, text: '' };
     if (!was) selected = all[i].item;
   }
   function begin() {
@@ -64,8 +62,8 @@
     remember();
     hold();
     held.moving = true;
-    const { i, k, turn } = held, [x0, y0] = pull.from, room = MAX_OPS - count(pipe);
-    pull.go = turn ? turner(i, k!, room) : mover(i, k, room, x0, y0);
+    const { i, k, turn: round } = held, [x0, y0] = pull.from, room = MAX_OPS - count(pipe);
+    pull.go = round ? turner(i, k!, room) : mover(i, k, room, x0, y0);
   }
   function mover(i: number, k: number | undefined, room: number, x0: number, y0: number) {
     const show = shower(i), ranges = params('translate', unit) as NumberParam[], free = k === undefined ? facing(reachOf(i).s) : [k];
@@ -116,7 +114,7 @@
     if (!held) return;
     const { i, k, moving } = held, tapped = !moving && k === undefined && pull!.was, place = all[i];
     held = pull = undefined;
-    if (tapped) wish = !turning;
+    if (tapped) turn = !turning;
     if (!moving) return;
     if (place.placed) {
       settle(place.pipe, stance(place.pipe), unit, Infinity, true);
@@ -157,14 +155,8 @@
   {#each shown as { place, i, x, y } (i)}
     {@const name = place.label === 'model' ? 'the model' : place.placed ? place.label : 'this step'}
     <button type="button" class="dot" class:open={i === active} style:translate="{x}px {y}px" aria-label="Place {name}" title="Drag to move {name}{i === active && place.placed ? `, click to ${turning ? 'move along an axis' : 'turn it'}` : ''}"
-      onclick={(e) => { if (e.detail) return; if (i === active) wish = !turning; else selected = place.item; }} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
+      onclick={(e) => { if (e.detail) return; if (i === active) turn = !turning; else selected = place.item; }} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
   {/each}
-  {#if on?.place.placed}
-    <div class="mode" role="group" aria-label="Handles">
-      <button type="button" aria-pressed={!turning} onclick={() => (wish = false)}>Move</button>
-      <button type="button" aria-pressed={turning} onclick={() => (wish = true)}>Turn</button>
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -191,11 +183,5 @@
   .turning svg { z-index: var(--z-base); pointer-events: none; }
   .turning .dot.open { z-index: var(--z-base); left: -9px; top: -9px; width: 18px; height: 18px; }
   .held, .held .part, .held .dot { cursor: grabbing; }
-  .mode { position: absolute; left: var(--space-md); bottom: calc(var(--covered, 0px) + var(--space-md) + 60px); display: flex; pointer-events: auto; font-size: var(--text-sm); }
-  .mode button { min-height: 36px; padding: 0 var(--space-md); border: 1px solid var(--color-muted); background: var(--color-paper); color: var(--color-ink-2); font: inherit; cursor: pointer; }
-  .mode button:first-child { border-radius: var(--radius-card) 0 0 var(--radius-card); }
-  .mode button:last-child { margin-left: -1px; border-radius: 0 var(--radius-card) var(--radius-card) 0; }
-  .mode button:hover { background: var(--color-paper-3); }
-  .mode button[aria-pressed="true"] { background: var(--color-ink-2); color: var(--color-paper); }
-  @media (pointer: coarse) { .dot:not(.turning .open) { left: -22px; top: -22px; width: 44px; height: 44px; } .dot::before { width: 14px; height: 14px; } .grip { stroke-width: 36; } .grip.ring { stroke-width: 26; } .mode button { min-height: 44px; } }
+  @media (pointer: coarse) { .dot:not(.turning .open) { left: -22px; top: -22px; width: 44px; height: 44px; } .dot::before { width: 14px; height: 14px; } .grip { stroke-width: 36; } .grip.ring { stroke-width: 26; } }
 </style>

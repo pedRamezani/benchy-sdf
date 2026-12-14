@@ -7,7 +7,7 @@
   import type { Renderer, Slice } from '../lib/renderer';
   import Handles from './Handles.svelte';
 
-  let { renderer, subject, model, pipe, slice, covered, base, unit, selected = $bindable(), remember, onfail, onfull, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; base: Box; unit: number; /** What is open for editing. */ selected?: Op | Source; remember: () => void; onfail: (e: unknown) => void; onfull: () => void; canvas?: HTMLCanvasElement } = $props();
+  let { renderer, subject, model, pipe, slice, covered, base, unit, selected = $bindable(), turn = $bindable(), remember, onfail, onfull, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; base: Box; unit: number; /** What is open for editing. */ selected?: Op | Source; /** Rings to turn the open shape instead of arms to move it. */ turn: boolean; remember: () => void; onfail: (e: unknown) => void; onfull: () => void; canvas?: HTMLCanvasElement } = $props();
 
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
   let width = $state(0), height = $state(0);
@@ -27,17 +27,26 @@
   // long the GPU really took per pixel, so a phone stays responsive with a long list of operations.
   let cost = 300, wanted: 'draft' | 'final' | undefined, running = false;
   const within = (ms: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.sqrt(ms / cost)));
+  // Jagged edges are smoothed once the view rests, one picture at a time, so that a touch never waits for more than one.
+  const PASSES = 8;
   async function run() {
     if (running) return;
     running = true;
     try {
       while (wanted && renderer) {
-        const q = wanted === 'draft' ? within(14, 0.18, 0.75) : within(300, 0.35, 1);
+        const drafting = wanted === 'draft', q = drafting ? within(14, 0.18, 0.75) : within(300, 0.35, 1);
         wanted = undefined;
         await new Promise(requestAnimationFrame);
         renderer.use(model);
         const compiled = renderer.draw(pipe, cam, slice, q, covered, aim.current), ms = await renderer.finished();
+        const final = !wanted && !drafting;
         if (!compiled) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
+        for (let pass = 1; final && pass < PASSES && !wanted && renderer; pass++) {
+          await new Promise(requestAnimationFrame);
+          if (wanted || !renderer) break;
+          renderer.draw(pipe, cam, slice, q, covered, aim.current, pass);
+          await renderer.finished();
+        }
       }
     } catch (e) { onfail(e); }
     running = false;
@@ -105,7 +114,7 @@
   onkeydown={key}
 ></canvas>
 {#if renderer}
-  <Handles {base} {pipe} {unit} {cam} frame={{ width, height, covered }} aim={aim.current ?? center} bind:selected {remember} {hold} {release} {onfull} />
+  <Handles {base} {pipe} {unit} {cam} frame={{ width, height, covered }} aim={aim.current ?? center} bind:selected bind:turn {remember} {hold} {release} {onfull} />
 {/if}
 </div>
 
