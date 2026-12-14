@@ -54,7 +54,7 @@ from benchysdf import load
 load("part.stl").twist(1.5).save("twisted.3mf")
 ```
 
-In the viewer, press **Open STL** or drop a file on the page. It is measured on your device and not uploaded. Both read the file with the same code: small holes are closed, flipped triangles are turned, and an open surface is refused. Numbers count as mm.
+In the viewer, press **Open STL** or drop a file on the page. It is measured on your device and not uploaded. Both read the file with the same code: small holes are closed, triangles and whole parts that face the wrong way are turned, and an open surface is refused. Numbers count as mm.
 
 Parts may overlap, but then distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()` fuses them.
 

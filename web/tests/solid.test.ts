@@ -22,6 +22,7 @@ test('reads, repairs and refuses files like Python does', () => {
   expect(open(box)).toMatchObject({ vertices: 8, triangles: 12, holes: 0, flipped: 0, lo: [-10, -10, 0], hi: [10, 10, 20] });
   expect(open(box.map((t, i) => (i === 3 ? [t[0], t[2], t[1]] : t)))).toMatchObject({ flipped: 1 });
   expect(open(box.slice(1)).holes).toBe(1);
+  expect(open([...box, ...cube(20, [200, 50, 7]).map((t) => [...t].reverse())])).toMatchObject({ holes: 0, flipped: 12 });
   expect(() => open(box.slice(4))).toThrow('open surface');
   expect(() => new Solid(core, new TextEncoder().encode('not a model'))).toThrow('not an STL');
 });

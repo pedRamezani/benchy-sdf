@@ -432,6 +432,23 @@ def test_load_repairs(tmp_path, what):
         check_cube(benchysdf.load(path))
 
 
+@pytest.mark.parametrize(
+    ("parts", "volume"),  # size, position, whether it is inside out
+    [
+        ([(4, 0, False), (4, 10, True)], 128),  # a mirrored copy
+        ([(10, 0, False), (4, 3, True)], 936),  # a cavity is meant to face the other way
+        ([(10, 0, False), (6, 2, True), (2, 4, False)], 792),  # something loose inside a cavity
+        ([(12, 20, False), (10, 0, True), (4, 3, False)], 2664),  # a part turns together with its cavity
+        ([(10, 0, True), (4, 3, False)], 936),
+        ([(10, 0, False), (4, 3, False)], 1064),  # a part buried in another
+    ],
+)
+@pytest.mark.filterwarnings("ignore:repaired the mesh")
+def test_load_turns_parts_that_are_inside_out(tmp_path, parts, volume):
+    t = np.concatenate([cube_triangles(size, at)[:, :: -1 if turn else 1] for size, at, turn in parts])
+    assert benchysdf.load(write_stl(tmp_path / "a.stl", t)).volume == pytest.approx(volume)
+
+
 def test_load_overlapping_and_touching_parts(tmp_path):
     two = np.concatenate([cube_triangles(), cube_triangles(at=(10, 0, 0)), cube_triangles(at=(30, 20, 0))])
     s = benchysdf.load(write_stl(tmp_path / "a.stl", two), on_bed=False)
@@ -442,6 +459,17 @@ def test_load_overlapping_and_touching_parts(tmp_path):
     assert s.inflate(0).redistance(0.5)([15, 5, 10]) == pytest.approx(-5, abs=0.1)
     assert s.inflate(0).redistance(0.5)([19, 10, 10]) == pytest.approx(-10, abs=0.5)
     s.twist(2).save(tmp_path / "b.stl")
+
+
+def test_load_keeps_a_wall_that_two_parts_share(tmp_path):
+    box = cube_triangles()
+    roof = np.array([[0, 0, 20], [20, 0, 20], [0, 20, 20], [20, 20, 20.0]])
+    # A pyramid hangs inside the box, and both bring the same two triangles at the top.
+    sides = lambda tip: np.array([[roof[a], roof[b], tip] for a, b in ((0, 1), (1, 3), (3, 2), (2, 0))])
+    inner = np.concatenate([box[2:4], sides([10, 10, 10.0])[:, ::-1]])
+    s = benchysdf.load(write_stl(tmp_path / "a.stl", np.concatenate([box, inner])), on_bed=False)
+    assert s.volume == pytest.approx(8000 + 4000 / 3)
+    assert (s([[10, 10, 5], [10, 10, 15], [2, 10, 12]]) < 0).all()
 
 
 @pytest.mark.parametrize(

@@ -72,10 +72,10 @@ def benchy_baked(*, text: bool = True, filled: bool = False) -> BakedSDF:
 def load(path: str | _os.PathLike[str], *, on_bed: bool = True) -> MeshSDF:
     """The exact SDF of any closed STL, binary or ASCII, with its numbers read as mm.
 
-    Small holes are closed and triangles facing the wrong way are turned, with a warning. A file that is
-    an open surface raises ValueError. Parts may overlap: the sign and the distances outside are right,
-    but distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()`
-    measures the fused outer surface instead.
+    Small holes are closed, and triangles or whole parts facing the wrong way are turned, with a
+    warning. A file that is an open surface raises ValueError. Parts may overlap: the sign and the
+    distances outside are right, but distances inside are to the nearest wall, also a hidden one.
+    `.inflate(0).redistance()` measures the fused outer surface instead.
 
     Args:
         path: the .stl file.
