@@ -30,13 +30,14 @@ from benchysdf._native import core as _core
 from benchysdf._native import i64 as _i64
 from benchysdf._native import ptr as _ptr
 from benchysdf.path import Path
-from benchysdf.sdf import SDF, BakedSDF, Field, MeshSDF
+from benchysdf.sdf import SDF, BakedSDF, Field, Mass, MeshSDF
 from benchysdf.shapes import box, capsule, cone, cylinder, prism, sphere, torus
 
 __all__ = [
     "SDF",
     "BakedSDF",
     "Field",
+    "Mass",
     "MeshSDF",
     "Path",
     "benchy",
@@ -73,11 +74,11 @@ def benchy_baked(*, text: bool = True, filled: bool = False) -> BakedSDF:
     return benchy(text=text, filled=filled).bake()
 
 
-def load(path: str | _os.PathLike[str], *, on_bed: bool = True) -> MeshSDF:
+def load(path: str | _os.PathLike[str], *, on_bed: bool = True, wrap: float = 0.0) -> MeshSDF:
     """The exact SDF of any closed STL, binary or ASCII, with its numbers read as mm.
 
     Small holes are closed, and triangles or whole parts facing the wrong way are turned, with a
-    warning. A file that is an open surface raises ValueError. Parts may overlap: the sign and the
+    warning. A file that is an open surface raises ValueError, unless `wrap` is given. Parts may overlap: the sign and the
     distances outside are right, but distances inside are to the nearest wall, also a hidden one.
     `.inflate(0).redistance()` measures the fused outer surface instead.
 
@@ -85,19 +86,25 @@ def load(path: str | _os.PathLike[str], *, on_bed: bool = True) -> MeshSDF:
         path: the .stl file.
         on_bed: centre the part on the z axis with its lowest point at z = 0, which is where the
             operations expect it. False keeps the coordinates of the file.
+        wrap: closes any file, also an open, torn or self-crossing one, with a skin this many mm thick
+            around its triangles, keeping only the outside of it. Walls get that much thicker on each side
+            and gaps narrower than twice that close. Holes too large to close stay open, so an open
+            surface becomes a plate or a shell twice that thick. Detail of about this size rounds off,
+            and more detail takes longer: 0.1 to 0.2 mm suits a part of 10 cm.
     """
     data = np.fromfile(path, np.uint8)
-    solid = _C.c_void_p(_core.stl_read(_ptr(data), _i64(len(data)), _C.c_int32(on_bed)))
+    solid = _C.c_void_p(_core.stl_read(_ptr(data), _i64(len(data)), _C.c_int32(on_bed), _C.c_double(wrap)))
     try:
         if error := _core.stl_error(solid).decode():
-            raise ValueError(f"{_os.fspath(path)}: {error}")
-        info = np.empty(11)
+            hint = "; load(..., wrap=0.2) closes it with a thin skin" if "open surface" in error and not wrap else ""
+            raise ValueError(f"{_os.fspath(path)}: {error}{hint}")
+        info = np.empty(12)
         _core.stl_info(solid, _ptr(info))
         V, F = np.empty((int(info[0]), 3)), np.empty((int(info[1]), 3), np.int32)
         _core.stl_copy(solid, _ptr(V), _ptr(F))
     finally:
         _core.stl_free(solid)
     holes, flipped = int(info[2]), int(info[3])
-    if holes or flipped:
+    if (holes or flipped) and not wrap:
         _warnings.warn(f"repaired the mesh: {holes} holes closed, {flipped} triangles turned", stacklevel=2)
     return MeshSDF(V, F)

@@ -193,3 +193,8 @@ test('the spline weights give back the samples they were made from', () => {
     expect(sum).toBeCloseTo(fromHalf(samples[at(1, y, z)]), 2);
   }
 });
+
+test('a file closed with a skin says so in the code', () => {
+  expect(python(base, boat(), 'original', 'cup.stl', 0.35)).toContain('\n    load("cup.stl", wrap=0.35)\n)');
+  expect(python(base, boat(), 'original', 'cup.stl')).toContain('\n    load("cup.stl")\n)');
+});

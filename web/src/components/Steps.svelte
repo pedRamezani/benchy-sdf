@@ -3,7 +3,7 @@
   /** What all levels of nesting share. */
   export interface Desk {
     open: Op | Source | undefined; adding: Pipe | undefined; model: Model;
-    readonly unit: number; readonly file?: string; readonly opening: boolean; readonly whole: Pipe;
+    readonly unit: number; readonly file?: string; readonly wrap: number; readonly opening: boolean; readonly whole: Pipe;
     remember: () => void; onopen: (f: File) => void; onclose: () => void;
   }
 </script>
@@ -61,8 +61,8 @@
 
 <div class="steps" style:--depth={Math.min(depth, 5)}>
   <div class="source" class:open={desk.open === pipe.source}>
-    <button type="button" class="code" aria-expanded={desk.open === pipe.source} aria-label="{name}: {source(plan.source, desk.model, desk.file)}" onclick={() => toggle(pipe.source)}>
-      <Code text={source(plan.source, desk.model, desk.file) + (last === -1 ? ',' : '')} />
+    <button type="button" class="code" aria-expanded={desk.open === pipe.source} aria-label="{name}: {source(plan.source, desk.model, desk.file, desk.wrap)}" onclick={() => toggle(pipe.source)}>
+      <Code text={source(plan.source, desk.model, desk.file, desk.wrap) + (last === -1 ? ',' : '')} />
     </button>
     {#if !depth || desk.open === pipe.source}
       <div class="options">

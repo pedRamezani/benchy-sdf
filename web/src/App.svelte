@@ -174,19 +174,25 @@
   let opening = $state<number>();
   // The boat as it was, for the way back.
   let parked: Shape | undefined;
-  async function openFile(file: File) {
+  // A file that is an open surface, which a skin could close.
+  let unclosed = $state<File>(), wrapping = $state(false);
+  async function openFile(file: File, wrap = false) {
     if (!renderer || opening !== undefined || busy) return;
-    opening = 0; note = '';
+    opening = 0; note = ''; unclosed = undefined; wrapping = wrap;
     try {
-      const got = await open(file, matchMedia('(pointer: coarse)').matches, (t) => (opening = t));
+      const got = await open(file, matchMedia('(pointer: coarse)').matches, (t) => (opening = t), wrap);
       if (!own) parked = { model, ...($state.snapshot(pipe) as Pipe) };
       renderer.load(got.data);
       own = got; pipe = bare(); history = []; slice = { ...slice, at: 0 };
       const { info, seconds } = got, size = info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))).join(' × ');
-      const fixed = [info.holes && `${info.holes} ${info.holes > 1 ? 'holes' : 'hole'} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
+      const fixed = info.wrapped ? `closed with a ${info.wrapped} mm skin` : [info.holes && `${info.holes} ${info.holes > 1 ? 'holes' : 'hole'} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
       note = `${size} mm, ${info.triangles.toLocaleString('en')} triangles${fixed && `, ${fixed}`}, read in ${seconds.toFixed(1)} s`;
-    } catch (e) { note = `${file.name} could not be opened: ${e instanceof Error ? e.message : e}.`; }
-    opening = undefined;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      note = `${file.name} could not be opened: ${why}.`;
+      if (!wrap && why.includes('open surface')) unclosed = file;
+    }
+    opening = undefined; wrapping = false;
   }
   function closeFile() {
     if (!own || !boat) return;
@@ -200,7 +206,7 @@
     if (act) { e.preventDefault(); act(); }
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name)); copied = 'Copied'; }
+    try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name, own?.info.wrapped)); copied = 'Copied'; }
     catch { copied = 'The browser blocked copying'; }
     setTimeout(() => (copied = ''), 2000);
   }
@@ -258,7 +264,13 @@
       {:else if !renderer}
         <p class="state" role="status">Unpacking the distance field</p>
       {/if}
-      <p class="note" role="status">{opening === undefined ? note : `Measuring the distance field, ${Math.round(opening * 100)}%`}</p>
+      <div class="note">
+        <p role="status">{opening === undefined ? note : opening ? `Measuring the distance field, ${Math.round(opening * 100)}%` : wrapping ? 'Closing it with a skin, which takes a few seconds' : 'Reading the file'}</p>
+        {#if unclosed && opening === undefined}
+          <!-- Walls get thicker, so it is offered, never done unasked. -->
+          <button type="button" class="btn" onclick={() => unclosed && openFile(unclosed, true)}>Close it with a thin skin</button>
+        {/if}
+      </div>
       <div class="tools" inert={phone && stop === 2}>
         <div class="slice ticks" class:on={slice.on}>
           <label class="toggle"><input type="checkbox" name="slice" bind:checked={slice.on} />Slice</label>
@@ -301,7 +313,7 @@
       </div>
       <div class="scroll" inert={phone && stop === 0} onfocusin={focused}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
-        <Program {pipe} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
+        <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
       </div>
     </section>
   </main>
@@ -318,7 +330,8 @@
   main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); min-height: 0; }
   .stage { position: relative; min-width: 0; min-height: 0; overflow: clip; }
   .state { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-xl); color: var(--color-muted); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
-  .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
+  .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); display: grid; justify-items: start; gap: var(--space-xs); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
+  .note .btn { pointer-events: auto; }
   /* One row; without room for both, the handles go above the slice. */
   .tools { position: absolute; left: var(--space-md); right: var(--space-md); bottom: var(--space-md); display: flex; flex-wrap: wrap-reverse; align-items: center; gap: var(--space-sm); pointer-events: none; }
   .tools > * { pointer-events: auto; }

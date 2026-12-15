@@ -1,28 +1,43 @@
 /** The C++ core as WebAssembly: one STL file, read and repaired exactly as load() in Python does. */
-export interface Info { vertices: number; triangles: number; holes: number; flipped: number; area: number; lo: number[]; hi: number[] }
+export interface Info { vertices: number; triangles: number; holes: number; flipped: number; area: number; lo: number[]; hi: number[]; /** The skin it was closed with, in mm, or 0. */ wrapped: number }
 
 export class Solid {
   readonly info: Info;
   private core: any;
   private mesh: number;
+  /** After wrapping: the result as a binary STL, so other workers can read it instead of wrapping again. */
+  readonly closed?: Uint8Array;
 
-  constructor(module: WebAssembly.Module, file: Uint8Array) {
+  /** `skin` closes any file, see load() in Python; below 0 it asks for about that many triangles instead. */
+  constructor(module: WebAssembly.Module, file: Uint8Array, skin = 0) {
     // The C++ library names a few system calls for printing; nothing here prints.
     const imports: Record<string, Record<string, () => number>> = {};
     for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ??= {})[i.name] = () => 0;
     const core = (this.core = new WebAssembly.Instance(module, imports).exports as any);
     core._initialize();
-    const at = this.give(file), solid = core.stl_read(at, BigInt(file.length), 1);
+    const at = this.give(file), solid = core.stl_read(at, BigInt(file.length), 1, skin);
     core.free(at);
     const text = new Uint8Array(core.memory.buffer, core.stl_error(solid)), error = new TextDecoder().decode(text.slice(0, text.indexOf(0)));
     if (error) throw new Error(error);
-    const out = this.space(11 * 8);
+    const out = this.space(12 * 8);
     core.stl_info(solid, out);
-    const [vertices, triangles, holes, flipped, area, ...box] = new Float64Array(core.memory.buffer, out, 11);
+    const [vertices, triangles, holes, flipped, area, ...rest] = new Float64Array(core.memory.buffer, out, 12);
     core.free(out);
-    this.info = { vertices, triangles, holes, flipped, area, lo: box.slice(0, 3), hi: box.slice(3) };
+    this.info = { vertices, triangles, holes, flipped, area, lo: rest.slice(0, 3), hi: rest.slice(3, 6), wrapped: rest[6] };
+    if (skin) this.closed = this.file(solid);
     this.mesh = core.stl_mesh(solid);
     core.stl_free(solid);
+  }
+
+  private file(solid: number): Uint8Array {
+    const { core } = this, { vertices, triangles } = this.info, v = this.space(vertices * 24), f = this.space(triangles * 12);
+    core.stl_copy(solid, v, f);
+    const V = new Float64Array(core.memory.buffer, v, vertices * 3), F = new Int32Array(core.memory.buffer, f, triangles * 3);
+    const out = new DataView(new ArrayBuffer(84 + 50 * triangles));
+    out.setUint32(80, triangles, true);
+    for (let t = 0; t < triangles; t++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) out.setFloat32(84 + 50 * t + 12 + 12 * c + 4 * k, V[F[3 * t + c] * 3 + k], true);
+    core.free(v); core.free(f);
+    return new Uint8Array(out.buffer);
   }
 
   private space(bytes: number): number {

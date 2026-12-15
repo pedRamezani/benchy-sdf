@@ -62,20 +62,28 @@ class Pool {
       Pool.ask(w, job).then((v) => { this.idle.push(w); ok(v); this.next(); }, no);
     }
   }
+  get first() { return this.all[0]; }
   each(job: object) { return Promise.all(this.all.map((w) => Pool.ask(w, job))); }
   end() { this.all.forEach((w) => w.terminate()); }
 }
 
 /** Reads an STL on this device and measures its distance field. */
-export async function open(file: File, small: boolean, progress: (t: number) => void): Promise<Opened> {
-  const from = performance.now(), bytes = new Uint8Array(await file.arrayBuffer());
+/** With `wrap` any file is closed with a thin skin, see load() in Python. */
+export async function open(file: File, small: boolean, progress: (t: number) => void, wrap = false): Promise<Opened> {
+  const from = performance.now();
+  let bytes = new Uint8Array(await file.arrayBuffer());
   const module = await WebAssembly.compile(Uint8Array.from(atob(wasm.slice(wasm.indexOf(',') + 1)), (c) => c.charCodeAt(0)));
   // Every worker has its own copy of the model, about 700 bytes per triangle at its peak.
-  const room = Math.floor((small ? 7e8 : 2e9) / (bytes.length * 14)), cores = (navigator.hardwareConcurrency || 4) - 1;
+  const most = small ? 1.5e5 : 3e5, size = Math.max(bytes.length, wrap ? 50 * most : 0);
+  const room = Math.floor((small ? 7e8 : 2e9) / (size * 14)), cores = (navigator.hardwareConcurrency || 4) - 1;
   const workers = Math.max(1, Math.min(small ? 4 : 8, cores, room));
   const pool = new Pool(Array.from({ length: workers }, () => new SolidWorker()));
   try {
-    const info: Info = (await pool.each({ module, file: bytes }))[0].info;
+    // One worker wraps and the others read what it made. An open surface gets skin on both sides, twice the triangles
+    // asked for: about ten seconds on a laptop.
+    let wrapped = 0;
+    if (wrap) ({ info: { wrapped }, closed: bytes } = await Pool.ask(pool.first, { module, file: bytes, skin: -most }));
+    const info: Info = { ...(await pool.each({ module, file: bytes }))[0].info, wrapped };
     const data = await bake(info, small ? 7000 : 14000, async (origin, step, at, dim) => (await pool.run({ origin, step, at, dim })).values, progress);
     return { name: file.name, data, info, seconds: (performance.now() - from) / 1000 };
   } finally { pool.end(); }

@@ -3,7 +3,7 @@ import { Solid } from './solid';
 let solid: Solid;
 self.onmessage = ({ data }: MessageEvent) => {
   try {
-    if (data.module) { solid = new Solid(data.module, data.file); self.postMessage({ info: solid.info }); return; }
+    if (data.module) { solid = new Solid(data.module, data.file, data.skin); self.postMessage({ info: solid.info, closed: solid.closed }); return; }
     const values = solid.blocks(data.origin, data.step, data.at, data.dim);
     self.postMessage({ values }, { transfer: [values.buffer] });
   } catch (e) {

@@ -23,6 +23,24 @@ def volume(V: np.ndarray, F: np.ndarray) -> float:
     return float(np.einsum("ij,ij->", v[:, 0], np.cross(v[:, 1], v[:, 2])) / 6)
 
 
+def moments(V: np.ndarray, F: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+    """Volume, first moment and second moment (the integrals of 1, x and x x^T) of the enclosed solid.
+
+    Each triangle and the origin make a tetrahedron, counted with the sign of its orientation (divergence theorem).
+    The origin is moved to the middle of the vertices first, so large coordinates do not cost precision.
+    """
+    o = V.mean(0)
+    a, b, c = (V - o)[F].transpose(1, 0, 2)
+    det = np.einsum("ij,ij->i", a, np.cross(b, c))
+    s = a + b + c
+    vol, first = det.sum() / 6, det @ s / 24
+    second = np.einsum("i,ij,ik->jk", det, s, s) + sum(np.einsum("i,ij,ik->jk", det, v, v) for v in (a, b, c))
+    second /= 120
+    # Back to the real origin: x x^T = (y + o)(y + o)^T.
+    second += np.outer(first, o) + np.outer(o, first) + vol * np.outer(o, o)
+    return float(vol), first + vol * o, second
+
+
 def rotation(axis, degrees: float) -> np.ndarray:
     a = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis] if isinstance(axis, str) else axis
     a = np.asarray(a, float) / np.linalg.norm(a)

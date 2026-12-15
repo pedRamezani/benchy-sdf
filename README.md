@@ -37,6 +37,16 @@ b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your o
 | Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
 | Cut and fold | cut, elongate, symmetrize | same |
 
+## Weight and balance
+
+```python
+m = benchy().mass()  # density in g/cm³, PLA (1.24) if left out
+print(m)             # 15.546 cm³, 19.28 g, centre of mass at (1.38, -0.00, 13.52) mm
+m.inertia            # 3 x 3 about the centre of mass, g mm²; also m.principal and m.axes
+```
+
+This is the solid filled throughout; a print with infill weighs less. Meshes and shapes give exact numbers, combined shapes are meshed at `voxel` first (about 0.1% low at 0.25 mm on curved parts).
+
 ## Shapes to combine
 
 `box`, `sphere`, `cylinder`, `capsule`, `cone`, `prism` and `torus` are exact and take every operation the boat does. Start from one, or put it, with its own operations, inside another shape:
@@ -74,6 +84,14 @@ load("part.stl").twist(1.5).save("twisted.3mf")
 In the viewer, press **Open STL** or drop a file on the page. It is measured on your device and not uploaded. Both read the file with the same code: small holes are closed, triangles and whole parts that face the wrong way are turned, and an open surface is refused. Numbers count as mm.
 
 Parts may overlap, but then distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()` fuses them.
+
+A file whose holes are too large to close, or that is only a surface, can still be used if you allow its walls to get a little thicker:
+
+```python
+load("terrain.stl", wrap=0.2)  # a 0.2 mm skin around every triangle, of which the outside is kept
+```
+
+Walls get 0.2 mm thicker on each side, gaps narrower than 0.4 mm close, and detail of that size rounds off. An open surface becomes a plate or a shell 0.4 mm thick. A smaller skin takes longer: about 5 seconds for 0.2 mm on a Benchy-sized part, 30 for 0.1 mm. In the viewer, a file that is refused as an open surface offers **Close it with a thin skin**, which picks a skin from the size of the part and prints it in the code.
 
 ## How it works
 

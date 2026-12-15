@@ -8,6 +8,7 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - `npm run build` writes `viewer.html` at the repo root with the data embedded, so it opens without a server. `npm run dev` fetches `public/benchy.bin` instead.
 - Values from the URL end up in printed Python. `decode()` in `share.ts` must keep clamping numbers and checking choices against `OPS`.
 
+- A file refused as an open surface can be opened again with a skin (`wrap` in `open.ts`): one worker wraps and hands the result to the others as a closed STL. The skin goes into the printed `load()`, so the code makes the same solid.
 - `open.ts` turns a person's STL into the same brick data in a few workers, each running the C++ core (`solid.ts`, `core.wasm`). The file never leaves the device and is not part of the URL.
 - Lengths in `OPS` are written for the boat. `params(id, unit)` and `resize(ops, unit)` scale them to the open model, so use those and not `OPS[id].params` for anything a person sees.
 - Shapes have no position of their own in the app. What places one are the last `rotate` and `translate` lines of its pipe, before anything is joined to it: `stance()` reads them, `settle()` writes them. Links from before that still carry x, y and z in the shape, and `decode()` turns them into a Move.

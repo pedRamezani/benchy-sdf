@@ -15,7 +15,7 @@
 namespace stl {
 struct Solid {
   std::vector<double> V; std::vector<int32_t> F; std::string error;
-  int64_t holes = 0, flipped = 0; double area = 0, lo[3] = {}, hi[3] = {};
+  int64_t holes = 0, flipped = 0; double area = 0, lo[3] = {}, hi[3] = {}, wrapped = 0;  // wrapped: the skin, see wrap() in _core.cpp
 };
 struct Edge { uint64_t key; int32_t tri, dir; };  // dir: +1 from the lower to the higher vertex
 using Edges = std::vector<Edge>;
@@ -251,7 +251,9 @@ inline void finish(Solid& m, bool on_bed) {
   for (int k = 0; k < 3; k++) { m.lo[k] -= by[k]; m.hi[k] -= by[k]; }
 }
 
-inline Solid read(const uint8_t* data, int64_t size, bool on_bed) {
+// loose: stop after closing holes, unfinished, for wrap() in _core.cpp, which needs no more than triangles in any
+// direction. Holes too large to close stay open then.
+inline Solid read(const uint8_t* data, int64_t size, bool on_bed, bool loose = false) {
   Solid m; std::vector<float> corners;
   auto fail = [&](const char* why) { m.error = why; return m; };
   if (!parse(data, size, corners)) return fail("the STL file is damaged");
@@ -269,10 +271,13 @@ inline Solid read(const uint8_t* data, int64_t size, bool on_bed) {
   if (!closed(e)) { orient(m, e); e = edges(m); }
   for (size_t i = 0; i < m.F.size(); i += 3) whole += area(m, m.F[i], m.F[i + 1], m.F[i + 2]);
   if (!closed(e)) {
+    Solid before = loose ? m : Solid();
     double added = fill(m, e, diag * diag * 1e-9);
+    if (added > 0.1 * whole && loose) { before.area = whole; return before; }
     if (added > 0.1 * whole) return fail("the mesh is an open surface, not a solid: its holes are too large to close");
     whole += added;
   }
+  if (loose) { m.area = whole; return m; }
   std::vector<int32_t> all(m.F.size() / 3); std::iota(all.begin(), all.end(), 0);
   double volume; enclose(m, all, lo, &volume, nullptr);
   if (volume < 0) for (size_t i = 0; i < m.F.size(); i += 3) std::swap(m.F[i + 1], m.F[i + 2]);
