@@ -93,12 +93,20 @@
   }
   const covered = $derived(phone ? Math.min(shown.current, stops[1]) : 0);
 
-  // A phone brings a field into view when its keyboard opens, but not the next one tapped while it is open.
-  // That one goes where the last one was.
+  const FIELD = 'input[type=number]';
+  // Inside another page the keyboard can take its height from this one, which must not pass for a screen lying on its side.
+  function sized() {
+    if (!phone || innerWidth !== width || !document.activeElement?.matches(FIELD)) height = innerHeight;
+    width = innerWidth;
+  }
+  // Every number field goes to the same spot at the top of the sheet, so what the browser did to show the first one
+  // above the keyboard also fits the next. Again a little later, as the browser may scroll while the keyboard opens.
   function focused(e: FocusEvent & { currentTarget: HTMLElement }) {
-    const number = 'input[type=number]', now = e.target as HTMLElement, was = e.relatedTarget as HTMLElement | null;
-    if (!phone || !now.matches(number) || !was?.matches(number)) return;
-    e.currentTarget.scrollBy({ top: now.getBoundingClientRect().top - was.getBoundingClientRect().top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    const field = e.target as HTMLElement, sheet = e.currentTarget;
+    if (!phone || !field.matches(FIELD)) return;
+    const place = () => { if (document.activeElement === field) sheet.scrollBy({ top: field.getBoundingClientRect().top - sheet.getBoundingClientRect().top - 12, behavior: 'instant' }); };
+    place();
+    for (const ms of [120, 400]) setTimeout(place, ms);
   }
 
   // Elsewhere the two sit side by side and the line between them can be dragged.
@@ -217,7 +225,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} onhashchange={() => { closeFile(); show(decode(location.hash)); }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) openFile(f); }} bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window onkeydown={keys} onhashchange={() => { closeFile(); show(decode(location.hash)); }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) openFile(f); }} onresize={sized} />
 
 {#snippet examples()}
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
@@ -226,7 +234,7 @@
   <Select label="Detail" value={detail} options={[0.5, 0.3, 0.2].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (detail = mm)} />
 {/snippet}
 
-<div class="shell" class:phone style:--shown="{shown.current}px" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
+<div class="shell" class:phone style:--tall="{height}px" style:--shown="min({shown.current}px, 100dvh)" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
   <header>
     <h1>Benchy SDF</h1>
     {#if !phone}{@render examples()}{/if}
@@ -345,7 +353,7 @@
   .phone h1 { margin: 0 auto 0 0; }
   .phone .export { margin: 0; }
   .phone main { position: absolute; inset: 0; display: block; }
-  .phone .stage { height: 100%; }
+  .phone .stage { height: var(--tall); }
   .phone .state { bottom: var(--head); }
   .phone .note { top: calc(var(--space-3xl) - var(--space-lg)); }
   /* Stops rising where the boat does, so the sheet slides over it instead of pushing it into the header. */
@@ -354,8 +362,8 @@
   .phone .head { gap: var(--space-md); height: var(--head); padding-block: 0; }
   .phone h2 { flex: 1; max-width: none; height: 100%; }
   .phone .scroll { padding-bottom: calc(var(--full) - var(--shown)); scrollbar-gutter: auto; }
-  /* Room for the last field to move up, see focused(). */
-  .phone .scroll:has(:global(input[type='number']:focus)) { padding-bottom: calc(var(--full) - var(--shown) + 45dvh); }
+  /* Room for the last field to move to the top, see focused(). */
+  .phone .scroll:has(:global(input[type='number']:focus)) { padding-bottom: var(--full); }
   .grip { position: relative; width: 100%; height: 100%; padding: var(--space-sm) 0 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; touch-action: none; cursor: grab; }
   .grip:focus-visible { outline-offset: -2px; }
   /* The bar that says "pull me", centred on the sheet rather than on the button. */

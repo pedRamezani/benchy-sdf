@@ -156,7 +156,7 @@ shape.save("benchy.3mf")
 });
 
 test('moving a slider never changes the shader, except to or from a hard seam', () => {
-  const twisted = (smooth: number, rate: number) => field(plan(base, boat(create('twist', { rate }), create('union', { smooth }, 1, { source: shape('box', { dx: rate * 9 }), ops: [] }))));
+  const twisted = (smooth: number, rate: number) => field(plan(base, boat(create('twist', { rate }), create('union', { smooth }, 1, { source: shape('box', { dx: rate * 9 }), ops: [] })))).source;
   expect(twisted(1, 1)).toBe(twisted(5, 2));
   expect(twisted(0, 1)).not.toBe(twisted(5, 1));
 });

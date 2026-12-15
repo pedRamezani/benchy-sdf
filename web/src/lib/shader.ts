@@ -2,10 +2,12 @@ import { LENS } from './camera';
 import { MAX_SLOTS, measures, OPS, type Plan, SHAPES, type Stage } from './ops';
 import { NODES, path } from './path';
 
-/** Each correction multiplies the cost by seven, so only this many are applied in one shape. */
-const MAX_CORRECTIONS = 2;
+/** Deformed shapes whose distances are measured, at most. Further ones are used as they are. */
+export const MAX_GRIDS = 4;
 /** Numbers per operation or source, kept in two vec4. */
 const SLOTS = 8;
+/** Between these distances, in steps of the grid, measured distances take over from calculated ones. */
+const NEAR = '.7', FAR = '1.7';
 
 /** SMOOTH is only worth its cost where an operation can put the surface outside the bricks. */
 const HEAD = (smooth: boolean) => `#version 300 es
@@ -37,19 +39,19 @@ void along(int row, float t, out vec3 X, out vec3 T, out vec3 U) {
   X = look(row * 3, t); T = normalize(look(row * 3 + 1, t)); U = normalize(look(row * 3 + 2, t));
 }
 
-// While a ray is still away from the surface it only needs a distance that is not too long. What costs a lot is left out then.
+// While a ray is still away from the surface a rougher distance will do.
 bool rushed = false;
-float plain(vec3 x) { return texture(coarse, (x + .5) / vec3(dim.zyx * 2 + 1)).r; }
+float plain(sampler3D grid, vec3 x) { return texture(grid, (x + .5) / vec3(textureSize(grid, 0))).r; }
 #ifdef SMOOTH
-// The coarse grid as a cubic spline, in eight reads. Straight lines between its points would show as stairs wherever
+// A grid of distances as a cubic spline, in eight reads. Straight lines between its points would show as stairs wherever
 // a wide seam or an offset puts the surface out here.
-float wide(vec3 x) {
-  if (rushed) return plain(x);
-  vec3 n = vec3(dim.zyx * 2 + 1), i = floor(x), f = x - i, g = 1. - f;
+float wide(sampler3D grid, vec3 x) {
+  if (rushed) return plain(grid, x);
+  vec3 n = vec3(textureSize(grid, 0)), i = floor(x), f = x - i, g = 1. - f;
   vec3 a = g * g * g / 6., b = 2. / 3. - .5 * f * f * (2. - f), d = f * f * f / 6., c = 1. - a - b - d, l = a + b, h = c + d;
   vec3 p = (i - .5 + b / l) / n, q = (i + 1.5 + d / h) / n;
-  vec4 v = vec4(texture(coarse, p).r, texture(coarse, vec3(p.xy, q.z)).r, texture(coarse, vec3(p.x, q.y, p.z)).r, texture(coarse, vec3(p.x, q.yz)).r);
-  vec4 w = vec4(texture(coarse, vec3(q.x, p.yz)).r, texture(coarse, vec3(q.x, p.y, q.z)).r, texture(coarse, vec3(q.xy, p.z)).r, texture(coarse, q).r);
+  vec4 v = vec4(texture(grid, p).r, texture(grid, vec3(p.xy, q.z)).r, texture(grid, vec3(p.x, q.y, p.z)).r, texture(grid, vec3(p.x, q.yz)).r);
+  vec4 w = vec4(texture(grid, vec3(q.x, p.yz)).r, texture(grid, vec3(q.x, p.y, q.z)).r, texture(grid, vec3(q.xy, p.z)).r, texture(grid, q).r);
   v = v * l.x + w * h.x; v.xy = v.xy * l.y + v.zw * h.y;
   return v.x * l.z + v.y * h.z;
 }
@@ -57,7 +59,7 @@ float wide(vec3 x) {
 // Whether there is no brick here.
 bool bare(ivec3 c) { return any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, dim)) || texelFetch(index, c.zyx, 0).r < 0; }
 #else
-float wide(vec3 x) { return plain(x); }
+float wide(sampler3D grid, vec3 x) { return plain(grid, x); }
 #endif
 
 // The measured model, as it is: fine bricks near the surface, a coarse grid elsewhere, a lower bound outside.
@@ -75,54 +77,56 @@ float f0(vec3 p) {
     if (near.y > 0. && !bare(c + ivec3(0, s.y, 0))) near.y = 0.;
     if (near.z > 0. && !bare(c + ivec3(0, 0, s.z))) near.z = 0.;
     float k = max(near.x, max(near.y, near.z));
-    if (k > 0.) d = mix(d, wide(q.zyx * 2.), k * k * (3. - 2. * k));
+    if (k > 0.) d = mix(d, wide(coarse, q.zyx * 2.), k * k * (3. - 2. * k));
 #endif
-  } else d = wide(q.zyx * 2.);
+  } else d = wide(coarse, q.zyx * 2.);
   return o > 0. ? sqrt(d * d + o * o) : d;
 }
 `;
 
-// First-order distance: value over gradient length. Good near the surface, which is where it is read.
-// One-sided slopes, longer than a voxel (an eighth of `size`): anything else vanishes in the middle of a thin wall.
-// `reach` is how far from the surface the values still count, in mm. Stopping short of it leaves a ledge.
-// The true value lies between d and five times d, the limits of the clamp. `way` tells which of the two keeps a ray from going too far.
-const correction = (name: string, f: string, reach: string, way: number) => `float ${name}(vec3 p) {
-  float d = ${f}(p); if (abs(d) > max(6. * size, ${reach})) return d;${way ? ` if (rushed) return ${way > 0 ? 'min' : 'max'}(d, 5. * d);` : ''}
-  vec2 e = vec2(.15 * size, 0);
-  vec3 g = max(abs(vec3(${f}(p + e.xyy), ${f}(p + e.yxy), ${f}(p + e.yyx)) - d), abs(vec3(${f}(p - e.xyy), ${f}(p - e.yxy), ${f}(p - e.yyx)) - d));
-  return d / clamp(length(g) / e.x, .2, 1.);
+// Distances to a deformed shape, whose own values are too small. Away from the surface they come from a grid the renderer
+// measures for it, see MEASURE. Close to it the points of that grid are too far apart, so there its second number,
+// how much too small the values are at the closest spot, corrects the value itself.
+const measured = (name: string, n: number, f: string) => `uniform sampler3D far${n}; uniform vec4 at${n};
+float ${name}(vec3 p) {
+  vec3 x = (p - at${n}.xyz) / at${n}.w, s = vec3(textureSize(far${n}, 0)), q = clamp(x, vec3(0), s - 1.); float o = length(x - q) * at${n}.w, g = wide(far${n}, q);
+  if (o > 0.) return sqrt(g * g + o * o);
+  float k = smoothstep(${NEAR}, ${FAR}, abs(g) / at${n}.w);
+  return k == 1. ? g : mix(${f}(p) * texture(far${n}, (q + .5) / s).g, g, k);
 }
 `;
 
-/** GLSL for a pipe and everything nested in it, ending in `float map(vec3 p)`. Equal text means nothing to recompile. */
-export function field(p: Plan): string {
-  let src = HEAD(all(p).some((s) => measures(s.op))), corrections = 0;
+/** A part of a shape whose distances have to be measured before the rest can be drawn. */
+export interface Grid { /** Ends in `float map(vec3 p)`. */ source: string; part: Plan; /** Width of the seam that needs them. */ seam: number }
+
+/** GLSL for a pipe and everything nested in it, ending in `float map(vec3 p)`, and the grids it reads. Equal text means nothing to recompile. */
+export function field(p: Plan): { source: string; grids: Grid[] } {
+  let src = HEAD(all(p).some((s) => measures(s.op)));
+  const grids: Grid[] = [], end = (f: string) => `${src}float map(vec3 p) { return ${f}(p); }\n`;
   const u = (slot: number) => (i: number) => `u[${slot * 2 + (i >> 2)}].${'xyzw'[i & 3]}`;
-  const correct = (f: string, wanted: boolean, reach: string, way: number) => {
-    if (!wanted || corrections++ >= MAX_CORRECTIONS) return f;
-    src += correction(`n${corrections}`, f, reach, way);
-    return `n${corrections}`;
+  const correct = (f: string, wanted: boolean, part: Plan, seam: number) => {
+    if (!wanted || grids.length >= MAX_GRIDS) return f;
+    const name = `n${grids.length}`;
+    grids.push({ source: end(f), part, seam });
+    src += measured(name, grids.length - 1, f);
+    return name;
   };
   // Functions come before the ones that call them, so a nested pipe is written out first.
-  const pipe = (p: Plan, way: number): string => {
+  const pipe = (p: Plan): string => {
     let f = 'f0';
     if (p.source.id !== 'model') src += `float ${(f = `s${p.slot}`)}(vec3 p) { ${SHAPES[p.source.id].glsl(u(p.slot))} }\n`;
-    // From the end: an operation sees its input through all that come after it.
-    const ways = p.stages.map(() => [0, 0]);
-    for (let i = p.stages.length - 1, w = way; i >= 0; i--) { const s = p.stages[i].op; if (!s.on) continue; ways[i] = (OPS[s.id].way ?? [1, 1]).map((x) => x * w); w = ways[i][0]; }
-    for (const [i, { op, slot, other, rough }] of p.stages.entries()) {
+    for (const [i, { op, slot, before, other, rough }] of p.stages.entries()) {
       if (!op.on) continue;
-      // On the blended surface neither shape is further away than 1.25 times the seam.
-      const reach = other ? `1.3 * ${u(slot)(0)}` : '0.';
-      const g = other ? correct(pipe(other, ways[i][1]), rough[1], reach, ways[i][1]) : '';
-      f = correct(f, rough[0], reach, ways[i][0]);
+      const seam = other ? (op.values.smooth as number) : 0;
+      const g = other ? correct(pipe(other), rough[1], other, seam) : '';
+      f = correct(f, rough[0], { ...p, stages: p.stages.slice(0, i), box: before }, seam);
       src += `float f${slot}(vec3 p) { ${OPS[op.id].glsl(f, u(slot), slot, g)} }\n`;
       f = `f${slot}`;
     }
     return f;
   };
-  const last = pipe(p, 1);
-  return `${src}float map(vec3 p) { return ${last}(p); }\n`;
+  const last = pipe(p);
+  return { source: end(last), grids };
 }
 
 /** Every operation in use, nested ones too. */
@@ -218,4 +222,40 @@ out vec4 frag;
 void main() {
   vec3 p = grid ? start + vec3(gl_FragCoord.xy - .5, 0) * step_ : texelFetch(points, ivec2(gl_FragCoord.xy), 0).xyz;
   frag = vec4(map(p), 0, 0, 1);
+}`;
+
+/**
+ * Measures how far every point of a grid is from the surface of `map`, in mm. The grid is laid out in layers side by side
+ * in a flat texture, `tiles` per row. First each point next to the surface looks for the closest spot on it (`stage` 0).
+ * Then the points tell each other, in ever smaller jumps, whose spot is closer (1), and the result is the distance to it (2).
+ * How much too small the values are there goes along with the spot, its sign tells inside from outside.
+ */
+export const MEASURE = `
+uniform highp sampler2D spots; uniform ivec3 count; uniform int tiles, stage, jump, layer; uniform vec4 at;
+out vec4 frag;
+vec4 spotOf(ivec3 c) { return texelFetch(spots, ivec2(c.z % tiles, c.z / tiles) * count.xy + c.xy, 0); }
+vec3 slope(vec3 p) {
+  vec2 h = vec2(1, -1) * .08 * size;
+  return (h.xyy * map(p + h.xyy) + h.yyx * map(p + h.yyx) + h.yxy * map(p + h.yxy) + h.xxx * map(p + h.xxx)) / (4. * h.x * h.x);
+}
+void main() {
+  ivec2 px = ivec2(gl_FragCoord.xy); ivec3 c = stage == 2 ? ivec3(px, layer) : ivec3(px % count.xy, px.x / count.x + px.y / count.y * tiles);
+  vec3 p = at.xyz + vec3(c) * at.w;
+  if (stage == 0) {
+    float d = map(p), side = d < 0. ? -1. : 1., by = 1.; frag = vec4(vec3(1e6), side);
+    if (c.z >= count.z || abs(d) > 1.2 * at.w) return;
+    vec3 s = p; float v = d;
+    for (int i = 0; i < 4 && abs(v) > 1e-3 * at.w; i++) { vec3 g = slope(s); float l = max(dot(g, g), .04); s -= g * v / l; v = map(s); by = max(1., 1. / sqrt(l)); }
+    if (abs(v) < .02 * at.w && distance(s, p) < 3. * at.w) frag = vec4(s, side * by);
+    return;
+  }
+  vec4 own = spotOf(c); vec4 best = own; float least = distance(best.xyz, p);
+  if (stage == 1) {
+    for (int i = 0; i < 27; i++) {
+      ivec3 n = c + (ivec3(i % 3, i / 3 % 3, i / 9) - 1) * jump;
+      if (any(lessThan(n, ivec3(0))) || any(greaterThanEqual(n, count))) continue;
+      vec4 s = spotOf(n); float d = distance(s.xyz, p); if (d < least) { least = d; best = s; }
+    }
+    frag = vec4(best.xyz, sign(own.w) * abs(best.w));
+  } else frag = vec4(least * sign(own.w), abs(best.w), 0, 1);
 }`;

@@ -38,9 +38,9 @@
         wanted = undefined;
         await new Promise(requestAnimationFrame);
         renderer.use(model);
-        const compiled = renderer.draw(pipe, cam, slice, q, covered, aim.current), ms = await renderer.finished();
+        const extra = renderer.draw(pipe, cam, slice, q, covered, aim.current, 0, drafting), ms = await renderer.finished();
         const final = !wanted && !drafting;
-        if (!compiled) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
+        if (!extra) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
         for (let pass = 1; final && pass < PASSES && !wanted && renderer; pass++) {
           await new Promise(requestAnimationFrame);
           if (wanted || !renderer) break;

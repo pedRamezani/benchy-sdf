@@ -111,8 +111,8 @@
               {#each params(op.id, desk.unit) as param (param.key)}
                 <Control {param} remember={desk.remember} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
               {/each}
+              {#if stage.rough.some(Boolean)}<p class="hint">After a deformation, sharp edges can be a few tenths of a mm off in this preview. The Python result is measured exactly.</p>{/if}
               {#if def.warn?.(op.values, stage.before)}<p class="hint" role="status">{def.warn(op.values, stage.before)}</p>{/if}
-              {#if stage.rough.some(Boolean)}<p class="hint">After a deformation this preview is approximate. The Python result is measured exactly.</p>{/if}
             </div>
           {/if}
         </div>

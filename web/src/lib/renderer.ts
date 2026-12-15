@@ -2,9 +2,15 @@ import { type Camera, look, middle } from './camera';
 import { type FieldData, spline } from './data';
 import { type Box, MAX_SLOTS, type Model, type Pipe, plan, type Plan, type Vec3 } from './ops';
 import { NODES } from './path';
-import { field, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
+import { field, type Grid, MAX_GRIDS, MEASURE, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
 
 export interface Slice { on: boolean; axis: number; at: number }
+/** Distances measured for a part of a shape, and what they were measured for. */
+interface Measured { key: string; source: string; program: Program; tex: WebGLTexture; at: number[]; draft: boolean }
+/** Points in one of those grids: enough for a step of about 1 mm on the boat, and a quarter of that while a slider moves. */
+const POINTS = 6e5;
+/** Texture units: the first of those grids, and one for work in progress. 0 to 5 are taken by the rest. */
+const GRIDS = 6, SPARE = GRIDS + MAX_GRIDS;
 type Program = { id: WebGLProgram; at: Record<string, WebGLUniformLocation | null> };
 
 export class Renderer {
@@ -19,6 +25,7 @@ export class Renderer {
   private textures: WebGLTexture[] = [];
   /** The coarse grid of each variant seen so far, as spline weights. */
   private weights = new Map<Uint16Array, Uint16Array>();
+  private measured: Measured[] = [];
 
   constructor(private canvas: HTMLCanvasElement, data: FieldData) {
     const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
@@ -37,7 +44,9 @@ export class Renderer {
   load(data: FieldData) {
     const gl = this.gl;
     this.textures.forEach((t) => gl.deleteTexture(t));
-    for (const p of [this.view, this.sampler]) if (p) gl.deleteProgram(p.id); // they hold the old grid's numbers
+    for (const p of [this.view, this.sampler, ...this.measured.map((m) => m.program)]) if (p) gl.deleteProgram(p.id); // they hold the old grid's numbers
+    this.measured.forEach((m) => gl.deleteTexture(m.tex));
+    this.measured = [];
     this.textures = []; this.weights.clear(); this.view = this.sampler = this.model = undefined; this.data = data;
     const { B, count, dim: [x, y, z] } = data, M = B + 1, per = Math.ceil(Math.cbrt(count));
     this.texture(0, gl.R16F, per * M, per * M, per * M, gl.LINEAR);
@@ -73,10 +82,73 @@ export class Renderer {
     this.bounds = v.bounds;
   }
 
+  /** Measures the distances a shape needs, unless that was done before. Returns whether there was anything to do. */
+  private measure(grids: Grid[], draft = false): boolean {
+    return grids.filter(({ source, part, seam }, i) => {
+      const { gl, data: { unit } } = this, old = this.measured[i], { lo, hi } = part.box;
+      // A seam reaches 1.25 times its width out. Offsets stay below 4 mm.
+      const pad = Math.max(6 * unit, 1.3 * seam), size = lo.map((x, a) => hi[a] - x + 2 * pad);
+      const key = JSON.stringify([this.model, pad, part, source]);
+      if (old?.key === key && (draft || !old.draft)) return false;
+      if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('this GPU cannot measure distances, which this combination needs');
+      const step = Math.max(0.4 * unit, Math.cbrt(size[0] * size[1] * size[2] / (draft ? POINTS / 4 : POINTS))), count = size.map((s) => Math.ceil(s / step) + 1);
+      const at = [...lo.map((x) => x - pad), step], tiles = Math.ceil(Math.sqrt((count[2] * count[1]) / count[0])), w = tiles * count[0], h = Math.ceil(count[2] / tiles) * count[1];
+      const program = old?.source === source ? old.program : this.compile(source + MEASURE, old?.program), { at: u } = program, fb = gl.createFramebuffer();
+      if (old) gl.deleteTexture(old.tex);
+      gl.useProgram(program.id);
+      this.feed(u, part);
+      gl.uniform1i(u.spots, SPARE); gl.uniform3iv(u.count, count); gl.uniform1i(u.tiles, tiles); gl.uniform4fv(u.at, at);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.activeTexture(gl.TEXTURE0 + SPARE);
+      let [from, to] = [0, 1].map(() => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
+        for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+        return t;
+      });
+      gl.viewport(0, 0, w, h);
+      const pass = (stage: number, jump: number) => {
+        gl.bindTexture(gl.TEXTURE_2D, from);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0);
+        gl.uniform1i(u.stage, stage); gl.uniform1i(u.jump, jump);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        [from, to] = [to, from];
+      };
+      pass(0, 0);
+      for (let jump = 2 ** Math.ceil(Math.log2(Math.max(...count)) - 1); jump >= 1; jump /= 2) pass(1, jump);
+      pass(1, 1);
+      const tex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + GRIDS + i);
+      gl.bindTexture(gl.TEXTURE_3D, tex);
+      gl.texStorage3D(gl.TEXTURE_3D, 1, gl.getExtension('OES_texture_float_linear') ? gl.RG32F : gl.RG16F, count[0], count[1], count[2]);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.LINEAR);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+      // The program must not read the texture it is about to write.
+      gl.bindTexture(gl.TEXTURE_3D, null);
+      gl.activeTexture(gl.TEXTURE0 + SPARE);
+      gl.bindTexture(gl.TEXTURE_2D, from);
+      gl.uniform1i(u.stage, 2);
+      gl.viewport(0, 0, count[0], count[1]);
+      for (let z = 0; z < count[2]; z++) {
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, z);
+        gl.uniform1i(u.layer, z);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fb); gl.deleteTexture(from); gl.deleteTexture(to);
+      gl.activeTexture(gl.TEXTURE0 + GRIDS + i);
+      gl.bindTexture(gl.TEXTURE_3D, tex);
+      this.measured[i] = { key, source, program, tex, at, draft };
+      return true;
+    }).length > 0;
+  }
+
   /** Everything about the operations that is not in the shader source. */
   private feed(at: Program['at'], p: Plan) {
     const gl = this.gl, curves = paths(p);
     gl.uniform4fv(at.u, uniforms(p));
+    for (let i = 0; i < MAX_GRIDS; i++) if (at[`far${i}`] !== undefined) { gl.uniform1i(at[`far${i}`], GRIDS + i); gl.uniform4fv(at[`at${i}`], this.measured[i].at); }
     if (!curves) return;
     gl.activeTexture(gl.TEXTURE5);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NODES, MAX_SLOTS * 3, gl.RGBA, gl.FLOAT, curves);
@@ -133,10 +205,11 @@ export class Renderer {
     return performance.now() - from;
   }
 
-  /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left, or the point `aim` is. `pass` counts the pictures of the same view that are averaged to smooth the edges. Returns whether a shader was compiled. */
-  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3, pass = 0): boolean {
+  /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left, or the point `aim` is. `pass` counts the pictures of the same view that are averaged to smooth the edges. `draft` allows rougher distances for a shape that just changed. Returns whether this took longer than drawing alone. */
+  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3, pass = 0, draft = false): boolean {
     const { gl, canvas } = this;
-    const shape = plan(this.bounds, pipe), key = field(shape), fresh = !this.view || key !== this.key;
+    const shape = plan(this.bounds, pipe), { source: key, grids } = field(shape), fresh = !this.view || key !== this.key;
+    const measured = this.measure(grids, draft);
     if (!this.view || fresh) { this.view = this.compile(key + VIEW, this.view); this.key = key; }
     const s = Math.min(devicePixelRatio, 2) * quality;
     const w = Math.max(1, Math.round(canvas.clientWidth * s)), h = Math.max(1, Math.round(canvas.clientHeight * s));
@@ -158,13 +231,14 @@ export class Renderer {
     if (pass) { gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, 1 / (pass + 1)); }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.BLEND);
-    return fresh;
+    return fresh || measured;
   }
 
   private target(shape: Plan, w: number, h: number): { p: Program; done: () => void } {
     const gl = this.gl;
     if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('this browser cannot read the field back from the GPU');
-    const key = field(shape);
+    const { source: key, grids } = field(shape);
+    this.measure(grids);
     if (!this.sampler || key !== this.samplerKey) { this.sampler = this.compile(key + SAMPLE, this.sampler); this.samplerKey = key; }
     const tex = gl.createTexture(), fb = gl.createFramebuffer();
     gl.activeTexture(gl.TEXTURE4);
