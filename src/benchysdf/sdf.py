@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes as C
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -526,6 +527,42 @@ class SDF:
             lo, hi = V.min(0), V.max(0)
             V = V - [*((lo + hi) / 2)[:2], lo[2]]
         return export.save(path, V, F)
+
+    def mass(self, density=1.24, voxel=0.25) -> Mass:
+        """Volume, weight, centre of mass and moments of inertia of the solid, filled throughout.
+
+        density: in g/cm³; the default is PLA. Exact for a mesh or a shape. Other fields are meshed at `voxel` first: at 0.25 mm that
+        loses about 0.1% of a 10 mm ball, a quarter of that at 0.125 mm.
+        Parts of a loaded STL that overlap count twice; `.inflate(0).redistance()` fuses them first.
+        """
+        vol, first, second = _mesh.moments(*self.mesh(voxel))
+        rho = density / 1000  # g per mm³
+        center = first / vol
+        c = (second - vol * np.outer(center, center)) * rho  # about the centre, in g mm²
+        inertia = np.trace(c) * np.eye(3) - c
+        principal, axes = np.linalg.eigh(inertia)
+        return Mass(vol, vol * rho, center, inertia, principal[::-1], axes[:, ::-1])
+
+
+@dataclass(frozen=True)
+class Mass:
+    """What `SDF.mass()` returns. Lengths in mm, mass in g."""
+
+    volume: float
+    """In mm³."""
+    mass: float
+    center: np.ndarray
+    """Centre of mass."""
+    inertia: np.ndarray
+    """3 x 3, about the centre of mass along x, y and z, in g mm²."""
+    principal: np.ndarray
+    """The principal moments, largest first: the turn about axes[:, 0] is the hardest to start."""
+    axes: np.ndarray
+    """The principal axes as columns, in the same order."""
+
+    def __str__(self) -> str:
+        x, y, z = self.center
+        return f"{self.volume / 1000:.3f} cm³, {self.mass:.2f} g, centre of mass at ({x:.2f}, {y:.2f}, {z:.2f}) mm"
 
 
 class Field(SDF):

@@ -37,6 +37,16 @@ b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your o
 | Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
 | Cut and fold | cut, elongate, symmetrize | same |
 
+## Weight and balance
+
+```python
+m = benchy().mass()  # density in g/cm³, PLA (1.24) if left out
+print(m)             # 15.546 cm³, 19.28 g, centre of mass at (1.38, -0.00, 13.52) mm
+m.inertia            # 3 x 3 about the centre of mass, g mm²; also m.principal and m.axes
+```
+
+This is the solid filled throughout; a print with infill weighs less. Meshes and shapes give exact numbers, combined shapes are meshed at `voxel` first (about 0.1% low at 0.25 mm on curved parts).
+
 ## Shapes to combine
 
 `box`, `sphere`, `cylinder`, `capsule`, `cone`, `prism` and `torus` are exact and take every operation the boat does. Start from one, or put it, with its own operations, inside another shape:

@@ -3,6 +3,8 @@
 - `sdf.py` holds the field classes, `shapes.py` the shapes with a formula, `export.py` the STL and 3MF writers, `_mesh.py` mesh helpers, `_core.cpp` the exact distance and the baked sampler.
 - `hatch_build.py` compiles `_core.cpp` at install time. `uv run` recompiles it after an edit; nothing compiles at import.
 
+- `mass()` integrates over the closed surface (`moments()` in `_mesh.py`), so it is exact wherever `mesh()` is.
+
 - `_stl.h` reads and repairs STL files for `load()`. The app runs the same C++ as WebAssembly (`web/src/lib/core.wasm`): run `make wasm` after editing `_core.cpp` or `_stl.h`. A web test fails if you forget.
 
 ## What "exact" means here

@@ -30,13 +30,14 @@ from benchysdf._native import core as _core
 from benchysdf._native import i64 as _i64
 from benchysdf._native import ptr as _ptr
 from benchysdf.path import Path
-from benchysdf.sdf import SDF, BakedSDF, Field, MeshSDF
+from benchysdf.sdf import SDF, BakedSDF, Field, Mass, MeshSDF
 from benchysdf.shapes import box, capsule, cone, cylinder, prism, sphere, torus
 
 __all__ = [
     "SDF",
     "BakedSDF",
     "Field",
+    "Mass",
     "MeshSDF",
     "Path",
     "benchy",
