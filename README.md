@@ -85,6 +85,14 @@ In the viewer, press **Open STL** or drop a file on the page. It is measured on 
 
 Parts may overlap, but then distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()` fuses them.
 
+A file whose holes are too large to close, or that is only a surface, can still be used if you allow its walls to get a little thicker:
+
+```python
+load("terrain.stl", wrap=0.2)  # a 0.2 mm skin around every triangle, of which the outside is kept
+```
+
+Walls get 0.2 mm thicker on each side, gaps narrower than 0.4 mm close, and detail of that size rounds off. An open surface becomes a plate or a shell 0.4 mm thick. A smaller skin takes longer: about 5 seconds for 0.2 mm on a Benchy-sized part, 30 for 0.1 mm. In the viewer, a file that is refused as an open surface offers **Close it with a thin skin**, which picks a skin from the size of the part and prints it in the code.
+
 ## How it works
 
 Warping the input of an SDF gives wrong distances, so deformations here move the surface and rebuild the field.

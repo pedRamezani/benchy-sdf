@@ -622,3 +622,25 @@ def test_mass_of_a_field_is_close():
     np.testing.assert_allclose(
         m.inertia, np.diag([own, own + 2 * ball * 225, own + 2 * ball * 225]), rtol=3e-3, atol=1e-3
     )
+
+
+def test_wrap_closes_any_triangles(tmp_path):
+    from benchysdf.export import stl_bytes
+
+    V, F = sphere(10).mesh()
+    left = F[V[F].mean(1)[:, 2] < 4]  # the top third torn away
+    (tmp_path / "torn.stl").write_bytes(stl_bytes(V, left))
+    with pytest.raises(ValueError, match="wrap="):
+        benchysdf.load(tmp_path / "torn.stl")
+    cup = benchysdf.load(tmp_path / "torn.stl", wrap=0.2)
+    assert_true_sdf(cup, 1000)
+    # Too large to close, so the opening stays: a cup with walls of twice the skin.
+    area = 2 * np.pi * 10 * (10 + 4)  # of the part of the ball that is left
+    assert cup.volume == pytest.approx(area * 0.4, rel=0.05)
+    np.testing.assert_allclose(np.ptp(cup.bounds, axis=0), [20.4, 20.4, V[left][..., 2].max() + 10.4], atol=0.01)
+    # A closed solid only gets the skin outside, and comes out filled.
+    whole = tmp_path / "ball.stl"
+    whole.write_bytes(stl_bytes(V, F))
+    ball = benchysdf.load(whole, wrap=0.2)
+    assert ball.volume == pytest.approx(4 / 3 * np.pi * 10.2**3, rel=2e-3)
+    assert abs(ball([[0, 0, 10.2]])[0] + 10.2) < 0.01  # filled; load() put it on the bed

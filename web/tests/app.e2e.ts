@@ -419,4 +419,9 @@ test('a file that cannot be used changes nothing and says why', async ({ page })
   await pick(page, 'open.stl', binary(cube(20).slice(4)));
   await expect(page.getByText('open.stl could not be opened: the mesh is an open surface')).toBeVisible();
   await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
+  // A skin closes it, when asked. The cube without its bottom becomes a box open at the bottom, a little larger.
+  await page.getByRole('button', { name: 'Close it with a thin skin' }).click();
+  await expect(page.getByText(/^20\.\d × 20\.\d × 20\.\d mm, [\d,]+ triangles, closed with a 0\.\d+ mm skin/)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^load\("open\.stl", wrap=0\.\d+\)$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close it with a thin skin' })).toHaveCount(0);
 });

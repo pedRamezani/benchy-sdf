@@ -5,7 +5,7 @@
 
 - `mass()` integrates over the closed surface (`moments()` in `_mesh.py`), so it is exact wherever `mesh()` is.
 
-- `_stl.h` reads and repairs STL files for `load()`. The app runs the same C++ as WebAssembly (`web/src/lib/core.wasm`): run `make wasm` after editing `_core.cpp` or `_stl.h`. A web test fails if you forget.
+- `_stl.h` reads and repairs STL files for `load()`. `load(wrap=)` instead closes anything with `wrap()` in `_core.cpp`, which needs the distance search and so cannot live in `_stl.h`. The app runs the same C++ as WebAssembly (`web/src/lib/core.wasm`): run `make wasm` after editing `_core.cpp` or `_stl.h`. A web test fails if you forget.
 
 ## What "exact" means here
 

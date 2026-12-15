@@ -3,7 +3,7 @@
   import Code from './Code.svelte';
   import Steps, { type Desk } from './Steps.svelte';
 
-  let { pipe, base, unit, file, opening, model = $bindable(), open = $bindable(), remember, onopen, onclose }: { pipe: Pipe; base: Box; unit: number; /** Name of the person's own model, if one is open. */ file?: string; opening: boolean; model: Model; open?: Desk['open']; remember: () => void; onopen: (f: File) => void; onclose: () => void } = $props();
+  let { pipe, base, unit, file, wrap = 0, opening, model = $bindable(), open = $bindable(), remember, onopen, onclose }: { pipe: Pipe; base: Box; unit: number; /** Name of the person's own model, if one is open. */ file?: string; /** The skin it was closed with, if any. */ wrap?: number; opening: boolean; model: Model; open?: Desk['open']; remember: () => void; onopen: (f: File) => void; onclose: () => void } = $props();
 
   const whole = $derived(plan(base, pipe));
   // What every level of nesting shares: at most one thing is open for editing.
@@ -12,7 +12,7 @@
     get open() { return open; }, set open(v) { open = v; },
     get adding() { return adding; }, set adding(v) { adding = v; },
     get model() { return model; }, set model(v) { model = v; },
-    get unit() { return unit; }, get file() { return file; }, get opening() { return opening; }, get whole() { return pipe; },
+    get unit() { return unit; }, get file() { return file; }, get wrap() { return wrap; }, get opening() { return opening; }, get whole() { return pipe; },
     remember: () => remember(), onopen: (f) => onopen(f), onclose: () => onclose()
   };
 </script>
