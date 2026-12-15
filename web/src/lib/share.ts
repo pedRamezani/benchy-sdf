@@ -1,4 +1,4 @@
-import { create, isNumber, MAX_OPS, MODEL, type Model, MODELS, type Op, OPS, type Param, params, type Pipe, shape, SHAPES, type Source, type Values } from './ops';
+import { create, isNumber, MAX_OPS, MODEL, type Model, MODELS, moved, type Op, OPS, type Param, params, type Pipe, shape, SHAPES, type Source, type Values, type Vec3 } from './ops';
 
 /** A pipe, and which boat `model` means in it. */
 export interface Shape extends Pipe { model: Model }
@@ -28,8 +28,14 @@ export function decode(hash: string, unit = 1): Shape {
 function unpack(raw: unknown, unit: number, room: { left: number }): Pipe {
   const list = Array.isArray(raw) ? raw : [], first = list[0];
   let source: Source = MODEL;
-  if (Array.isArray(first) && typeof first[0] === 'string' && Object.hasOwn(SHAPES, first[0])) source = shape(first[0], checked(params(first[0], unit), first[1]), unit);
   const ops: Op[] = [];
+  if (Array.isArray(first) && typeof first[0] === 'string' && Object.hasOwn(SHAPES, first[0])) {
+    source = shape(first[0], checked(params(first[0], unit), first[1]), unit);
+    // Shapes used to hold their own place, so older links do.
+    const at = checked(params('translate', unit), first[1]);
+    if (room.left) ops.push(...moved(['x', 'y', 'z'].map((k) => at[k] ?? 0) as Vec3, unit));
+    room.left -= ops.length;
+  }
   for (const item of list) {
     if (!Array.isArray(item) || typeof item[0] !== 'string' || !Object.hasOwn(OPS, item[0])) continue;
     if (!room.left) break;
@@ -65,8 +71,8 @@ export const EXAMPLES: Record<string, Pipe> = {
   'S-bend': boat(create('follow', { y1: 3, y2: -3, y3: 0, z2: 0, z3: 0 })),
   'Two bows': boat(create('symmetrize', { axis: 'x', at: 0, keep: 'above' })),
   Bubbly: boat(create('inflate', { r: 1 }), create('ripple', { amplitude: 0.9, wavelength: 5 })),
-  'Boat imprint': from(shape('box', { dx: 72, dy: 24, dz: 58, rounding: 3, y: 12, z: 24, x: 1 }), create('subtract', {}, 1, boat(create('inflate', { r: 0.2 })))),
-  'Twisted vase': from(shape('prism', { sides: 6, radius: 18, height: 60, z: 30 }), create('twist', { rate: 1.5 }),
-    create('subtract', {}, 1, from(shape('prism', { sides: 6, radius: 16, height: 60, z: 32 }), create('twist', { rate: 1.5 })))),
-  'Ship in a ring': boat(create('union', { smooth: 4 }, 1, from(shape('torus', { radius: 30, tube: 3, z: 6 }))))
+  'Boat imprint': from(shape('box', { dx: 72, dy: 24, dz: 58, rounding: 3 }), create('translate', { x: 1, y: 12, z: 24 }), create('subtract', {}, 1, boat(create('inflate', { r: 0.2 })))),
+  'Twisted vase': from(shape('prism', { sides: 6, radius: 18, height: 60 }), create('translate', { x: 0, z: 30 }), create('twist', { rate: 1.5 }),
+    create('subtract', {}, 1, from(shape('prism', { sides: 6, radius: 16, height: 60 }), create('translate', { x: 0, z: 32 }), create('twist', { rate: 1.5 })))),
+  'Ship in a ring': boat(create('union', { smooth: 4 }, 1, from(shape('torus', { radius: 30, tube: 3 }), create('translate', { x: 0, z: 6 }))))
 };

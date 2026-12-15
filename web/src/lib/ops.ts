@@ -182,11 +182,12 @@ export const OPS: Record<string, OpDef> = {
     // Each shows as a sign change between stations, is found by false position, and counts.
     glsl: (f, u, row) => `vec3 X, T, U; const float N = 24.; float L = ${u(2)}, w = ${u(1)} - ${u(0)}, best = 1e9, prev = 0.;
       for (float i = 0.; i <= N + 1.; i++) {
-        float t = min(i, N) / N; along(${row}, t, X, T, U); float g = dot(p - X, T);
+        int node = int(min(i, N) * float(NODES - 1) / N); float t = float(node) / float(NODES - 1), g = ahead(${row}, node, p);
         float was = prev; prev = g; bool first = i == 0., last = i > N;
         if (first ? g > 0. : last ? was <= 0. : was * g > 0. || was == 0.) continue;
+        along(${row}, t, X, T, U);
         if (!first && !last) {
-          float a = (i - 1.) / N, b = t, ga = was, gb = g;
+          float a = float(int((i - 1.) * float(NODES - 1) / N)) / float(NODES - 1), b = t, ga = was, gb = g;
           for (int k = 0; k < 8; k++) {
             t = mix(a, b, ga / (ga - gb)); along(${row}, t, X, T, U); float m = dot(p - X, T);
             if (abs(m) < 1e-4) break;
@@ -355,7 +356,7 @@ export const OPS: Record<string, OpDef> = {
   },
   translate: {
     label: 'Move', group: 'Place', hint: 'Shift, which changes the centre of a later twist or dish',
-    params: [num('x', 'x', -60, 60, 0.5, 10), num('y', 'y', -60, 60, 0.5, 0), num('z', 'z', -60, 60, 0.5, 0)],
+    params: [num('x', 'x', -120, 120, 0.5, 10), num('y', 'y', -120, 120, 0.5, 0), num('z', 'z', -120, 120, 0.5, 0)],
     python: (v) => `.translate(${named(v, AXES, 0)})`,
     uniforms: (v) => [v.x, v.y, v.z],
     glsl: (f, u) => `return ${f}(p - vec3(${u(0)}, ${u(1)}, ${u(2)}));`,
@@ -375,16 +376,8 @@ export const modelWith = (text: boolean, filled: boolean) =>
 export const start = (model: Model) =>
   `benchy(${[!MODELS[model].text && 'text=False', MODELS[model].filled && 'filled=True'].filter(Boolean).join(', ')})`;
 
-/** The part of a shape's controls that says where it is. The defaults stand it on the bed. */
-const place = (z: number): Param[] => [num('x', 'Centre x', -60, 60, 0.5, 0), num('y', 'Centre y', -60, 60, 0.5, 0), num('z', 'Centre z', -60, 90, 0.5, z)];
 const pointing = pick('axis', 'Points along', AXES, 'z');
-const spot = (v: Values) => [v.x, v.y, v.z] as number[];
-/** The arguments after the sizes, left out where they are the default. */
-const rest = (v: Values) => `${v.axis && v.axis !== 'z' ? `, axis="${v.axis}"` : ''}${spot(v).some(Boolean) ? `, center=(${spot(v).join(', ')})` : ''}`;
-const around = (v: Values, radius: number, half: number): Box => {
-  const size = AXES.map((a) => (a === v.axis ? half : radius)), c = spot(v);
-  return { lo: c.map((x, i) => x - size[i]) as Vec3, hi: c.map((x, i) => x + size[i]) as Vec3 };
-};
+const about = (half: number[]): Box => ({ lo: half.map((x) => -x) as Vec3, hi: half as Vec3 });
 
 interface ShapeDef {
   label: string;
@@ -397,72 +390,77 @@ interface ShapeDef {
   /** Values that cannot be drawn as they are, put right. */
   fit?: (v: any) => Values;
 }
-/** A shape around an axis: up to three sizes, then axis and centre. q.x points away from the axis, q.y along it. */
-const turned = (label: string, sizes: Param[], z: number, radius: (v: any) => number, half: (v: any) => number, glsl: ShapeDef['glsl'], name: string, fit?: ShapeDef['fit']): ShapeDef => ({
-  label, params: [...sizes, pointing, ...place(z)], fit,
-  python: (v) => `${name}(${sizes.map((p) => v[p.key]).join(', ')}${rest(v)})`,
-  uniforms: (v) => [AXES.indexOf(v.axis), ...spot(v), ...sizes.map((p) => v[p.key])],
-  glsl: (u) => `vec3 w = axial(p - vec3(${u(1)}, ${u(2)}, ${u(3)}), ${u(0)}); vec2 q = vec2(length(w.xy), w.z); ${glsl((i) => u(4 + i))}`,
-  box: (v) => around(v, radius(v), half(v))
+/** A shape around an axis: up to three sizes, then the axis. q.x points away from the axis, q.y along it. */
+const turned = (label: string, sizes: Param[], radius: (v: any) => number, half: (v: any) => number, glsl: ShapeDef['glsl'], name: string, fit?: ShapeDef['fit']): ShapeDef => ({
+  label, params: [...sizes, pointing], fit,
+  python: (v) => `${name}(${sizes.map((p) => v[p.key]).join(', ')}${v.axis === 'z' ? '' : `, axis="${v.axis}"`})`,
+  uniforms: (v) => [AXES.indexOf(v.axis), ...sizes.map((p) => v[p.key])],
+  glsl: (u) => `vec3 w = axial(p, ${u(0)}); vec2 q = vec2(length(w.xy), w.z); ${glsl((i) => u(1 + i))}`,
+  box: (v) => about(AXES.map((a) => (a === v.axis ? half(v) : radius(v))))
 });
 
-/** Shapes with a formula. Each is also a function in src/benchysdf/shapes.py. */
+/** Shapes with a formula, all centred on the origin: operations do the placing. Each is also a function in src/benchysdf/shapes.py. */
 export const SHAPES: Record<string, ShapeDef> = {
   box: {
     label: 'Box',
-    params: [num('dx', 'Length', 1, 120, 0.5, 20), num('dy', 'Width', 1, 120, 0.5, 20), num('dz', 'Height', 1, 120, 0.5, 20), num('rounding', 'Rounding', 0, 20, 0.1, 0), ...place(10)],
+    params: [num('dx', 'Length', 1, 120, 0.5, 20), num('dy', 'Width', 1, 120, 0.5, 20), num('dz', 'Height', 1, 120, 0.5, 20), num('rounding', 'Rounding', 0, 20, 0.1, 0)],
     fit: (v) => ({ ...v, rounding: Math.min(v.rounding, v.dx / 2, v.dy / 2, v.dz / 2) }),
-    python: (v) => `box((${v.dx}, ${v.dy}, ${v.dz})${v.rounding ? `, rounding=${v.rounding}` : ''}${rest(v)})`,
-    uniforms: (v) => [v.dx / 2, v.dy / 2, v.dz / 2, v.rounding, ...spot(v)],
-    glsl: (u) => `float r = ${u(3)}; vec3 q = abs(p - vec3(${u(4)}, ${u(5)}, ${u(6)})) - vec3(${u(0)}, ${u(1)}, ${u(2)}) + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r;`,
-    box: (v) => { const c = spot(v), h = [v.dx / 2, v.dy / 2, v.dz / 2]; return { lo: c.map((x, i) => x - h[i]) as Vec3, hi: c.map((x, i) => x + h[i]) as Vec3 }; }
+    python: (v) => `box((${v.dx}, ${v.dy}, ${v.dz})${v.rounding ? `, rounding=${v.rounding}` : ''})`,
+    uniforms: (v) => [v.dx / 2, v.dy / 2, v.dz / 2, v.rounding],
+    glsl: (u) => `float r = ${u(3)}; vec3 q = abs(p) - vec3(${u(0)}, ${u(1)}, ${u(2)}) + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r;`,
+    box: (v) => about([v.dx / 2, v.dy / 2, v.dz / 2])
   },
   sphere: {
-    label: 'Sphere', params: [num('radius', 'Radius', 0.5, 60, 0.5, 10), ...place(10)],
-    python: (v) => `sphere(${v.radius}${rest(v)})`,
-    uniforms: (v) => [v.radius, ...spot(v)],
-    glsl: (u) => `return length(p - vec3(${u(1)}, ${u(2)}, ${u(3)})) - ${u(0)};`,
-    box: (v) => around(v, v.radius, v.radius)
+    label: 'Sphere', params: [num('radius', 'Radius', 0.5, 60, 0.5, 10)],
+    python: (v) => `sphere(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => `return length(p) - ${u(0)};`,
+    box: (v) => about([v.radius, v.radius, v.radius])
   },
-  cylinder: turned('Cylinder', [num('radius', 'Radius', 0.5, 60, 0.1, 6), num('height', 'Height', 0.5, 150, 0.5, 60)], 30, (v) => v.radius, (v) => v.height / 2,
+  cylinder: turned('Cylinder', [num('radius', 'Radius', 0.5, 60, 0.1, 6), num('height', 'Height', 0.5, 150, 0.5, 60)], (v) => v.radius, (v) => v.height / 2,
     (u) => `return corner(vec2(q.x - ${u(0)}, abs(q.y) - ${u(1)} * .5));`, 'cylinder'),
-  capsule: turned('Capsule', [num('radius', 'Radius', 0.5, 40, 0.1, 6), num('height', 'Height', 1, 150, 0.5, 40)], 20, (v) => v.radius, (v) => Math.max(v.height / 2, v.radius),
+  capsule: turned('Capsule', [num('radius', 'Radius', 0.5, 40, 0.1, 6), num('height', 'Height', 1, 150, 0.5, 40)], (v) => v.radius, (v) => Math.max(v.height / 2, v.radius),
     (u) => `return length(vec2(q.x, max(abs(q.y) - max(${u(1)} * .5 - ${u(0)}, 0.), 0.))) - ${u(0)};`, 'capsule'),
-  cone: turned('Cone', [num('bottom', 'Bottom radius', 0, 60, 0.1, 12), num('top', 'Top radius', 0, 60, 0.1, 0), num('height', 'Height', 0.5, 120, 0.5, 30)], 15, (v) => Math.max(v.bottom, v.top), (v) => v.height / 2,
+  cone: turned('Cone', [num('bottom', 'Bottom radius', 0, 60, 0.1, 12), num('top', 'Top radius', 0, 60, 0.1, 0), num('height', 'Height', 0.5, 120, 0.5, 30)], (v) => Math.max(v.bottom, v.top), (v) => v.height / 2,
     (u) => `float h = ${u(2)} * .5; vec2 s = vec2(${u(1)} - ${u(0)}, ${u(2)}), tip = vec2(${u(1)}, h);
       vec2 a = vec2(q.x - min(q.x, q.y < 0. ? ${u(0)} : ${u(1)}), abs(q.y) - h), b = q - tip + s * clamp(dot(tip - q, s) / dot(s, s), 0., 1.);
       return (b.x < 0. && a.y < 0. ? -1. : 1.) * sqrt(min(dot(a, a), dot(b, b)));`, 'cone', (v) => (v.bottom || v.top ? v : { ...v, bottom: v.height / 10 })),
-  prism: turned('Prism', [num('sides', 'Sides', 3, 12, 1, 6, ''), num('radius', 'To each side', 0.5, 60, 0.05, 8), num('height', 'Height', 0.5, 150, 0.5, 20)], 10, (v) => v.radius / Math.cos(Math.PI / v.sides), (v) => v.height / 2,
+  prism: turned('Prism', [num('sides', 'Sides', 3, 12, 1, 6, ''), num('radius', 'To each side', 0.5, 60, 0.05, 8), num('height', 'Height', 0.5, 150, 0.5, 20)], (v) => v.radius / Math.cos(Math.PI / v.sides), (v) => v.height / 2,
     (u) => `float n = 3.14159265 / ${u(0)}, t = mod((q.x == 0. ? 0. : atan(w.y, w.x)) + n, 2. * n) - n;
       float x = q.x * cos(t) - ${u(1)}, y = max(abs(q.x * sin(t)) - ${u(1)} * tan(n), 0.);
       return corner(vec2(x > 0. ? length(vec2(x, y)) : x, abs(q.y) - ${u(2)} * .5));`, 'prism', (v) => ({ ...v, sides: Math.round(v.sides) })),
-  torus: turned('Torus', [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4)], 4, (v) => v.radius + v.tube, (v) => v.tube,
+  torus: turned('Torus', [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4)], (v) => v.radius + v.tube, (v) => v.tube,
     (u) => `return length(vec2(q.x - ${u(0)}, q.y)) - ${u(1)};`, 'torus', (v) => ({ ...v, tube: Math.min(v.tube, tidy(v.radius * 0.95)) }))
 };
 
 export const GROUPS = ['Combine', 'Deform', 'Offset', 'Cut and fold', 'Place'] as const;
 /** Operations in one shape, with those of nested ones. Each takes a place among the uniforms, as does each source. */
-export const MAX_OPS = 16;
+export const MAX_OPS = 24;
 export const MAX_SLOTS = 2 * MAX_OPS + 1;
 export const count = (pipe: Pipe): number => pipe.ops.reduce((n, op) => n + 1 + (op.other ? count(op.other) : 0), 0);
 
 const snap = (x: number, step: number) => tidy(Math.round(x / step) * step) || 0;
 const defaults = (id: string, unit: number): Values => Object.fromEntries(params(id, unit).map((p) => [p.key, p.value]));
-/** A source with its default size, at a place if one is given. */
-export const shape = (id: string, values: Values = {}, unit = 1, at?: Vec3): Source => {
-  if (!SHAPES[id]) return { id: 'model', values: {} };
-  return { id, values: { ...defaults(id, unit), ...(at && Object.fromEntries(['x', 'y', 'z'].map((k, i) => [k, snap(at[i], 0.5 * unit)]))), ...values } };
+/** A source with its default size. */
+export const shape = (id: string, values: Values = {}, unit = 1): Source => (SHAPES[id] ? { id, values: { ...defaults(id, unit), ...values } } : { id: 'model', values: {} });
+/** A Move operation, or none if it would not move anything. */
+export const moved = (at: Vec3, unit = 1): Op[] => {
+  const [x, y, z] = at.map((v) => snap(v, 0.5 * unit));
+  return x || y || z ? [create('translate', { x, y, z }, unit)] : [];
 };
 /** An operation with its default values. One that joins gets a fitting second shape, inside `box` if that is given. */
 export const create = (id: string, values: Values = {}, unit = 1, other?: Pipe, box?: Box): Op => {
   const { joins } = OPS[id];
-  return { id, on: true, values: { ...defaults(id, unit), ...values }, ...(joins && { other: other ?? { source: shape(joins.id, {}, unit, box && joins.at(box)), ops: [] } }) };
+  return { id, on: true, values: { ...defaults(id, unit), ...values }, ...(joins && { other: other ?? { source: shape(joins.id, {}, unit), ops: box ? moved(joins.at(box), unit) : [] } }) };
 };
 export const MODEL: Source = { id: 'model', values: {} };
 
 /** One operation in place: its number among the uniforms, the box around the shape before and after it. */
 export interface Stage { op: Op; slot: number; before: Box; after: Box; other?: Plan; /** Which inputs (the shape, the second one) are not in mm although this operation reads them so. */ rough: [boolean, boolean] }
 export interface Plan { /** With values that fit together. */ source: Source; slot: number; start: Box; stages: Stage[]; box: Box; /** Whether the values are smaller than mm in the end. */ distorted: boolean }
+
+/** Whether an operation reads how far away its input is, not only where its surface is. */
+export const measures = ({ id, values }: Op): boolean => { const { needsDistance: n } = OPS[id]; return typeof n === 'function' ? n(values) : !!n; };
 
 /** Walks a pipe and everything nested in it once. `base` is the box of the measured model. Switched-off operations change nothing. */
 export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { slot: 0 }): Plan {
@@ -471,7 +469,7 @@ export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { 
   const stages = ops.map((op): Stage => {
     const def = OPS[op.id], slot = next.slot++, before = box, other = op.other && plan(base, op.other, next);
     if (!op.on) return { op, slot, before, after: before, other, rough: [false, false] };
-    const needs = typeof def.needsDistance === 'function' ? def.needsDistance(op.values) : !!def.needsDistance;
+    const needs = measures(op);
     const rough: Stage['rough'] = [needs && dirty, needs && !!other?.distorted];
     dirty = !!def.distorts || (!needs && (dirty || !!other?.distorted));
     const map = def.map?.(op.values, before);

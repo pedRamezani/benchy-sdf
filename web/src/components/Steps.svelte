@@ -10,14 +10,15 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
-  import { closing, comma, count, create, GROUPS, head, isNumber, MAX_OPS, MODELS, modelWith, OPS, params, type Plan, shape, SHAPES, source, type Vec3 } from '../lib/ops';
+  import { closing, comma, count, create, GROUPS, head, isNumber, MAX_OPS, MODELS, modelWith, OPS, params, type Plan, shape, SHAPES, source } from '../lib/ops';
+  import Code from './Code.svelte';
   import Control from './Control.svelte';
   import Icon from './Icon.svelte';
   import Select from './Select.svelte';
   import Steps from './Steps.svelte';
 
-  /** A source and its operations. Inside an operation that joins two shapes this shows the second one, `at` being where a new shape goes. */
-  let { pipe, plan, desk, depth = 0, at }: { pipe: Pipe; plan: Plan; desk: Desk; depth?: number; at?: Vec3 } = $props();
+  /** A source and its operations. Inside an operation that joins two shapes this shows the second one. */
+  let { pipe, plan, desk, depth = 0 }: { pipe: Pipe; plan: Plan; desk: Desk; depth?: number } = $props();
 
   const uid = $props.id();
   const last = $derived(depth ? comma(plan) : undefined);
@@ -47,8 +48,7 @@
   }
   function start(id: string) {
     desk.remember();
-    const { x, y, z } = pipe.source.values as Record<string, number>;
-    pipe.source = shape(id, {}, desk.unit, depth ? (x === undefined ? at : [x, y, z]) : undefined);
+    pipe.source = shape(id, {}, desk.unit);
     desk.open = pipe.source;
   }
   function remove(i: number) { desk.remember(); pipe.ops.splice(i, 1); }
@@ -62,7 +62,7 @@
 <div class="steps" style:--depth={Math.min(depth, 5)}>
   <div class="source" class:open={desk.open === pipe.source}>
     <button type="button" class="code" aria-expanded={desk.open === pipe.source} aria-label="{name}: {source(plan.source, desk.model, desk.file)}" onclick={() => toggle(pipe.source)}>
-      <code>{source(plan.source, desk.model, desk.file)}{last === -1 ? ',' : ''}</code>
+      <Code text={source(plan.source, desk.model, desk.file) + (last === -1 ? ',' : '')} />
     </button>
     {#if !depth || desk.open === pipe.source}
       <div class="options">
@@ -75,14 +75,14 @@
           {#if desk.file !== undefined}<button type="button" class="btn" disabled={desk.opening} onclick={desk.onclose}>Back to Benchy</button>{/if}
           <!-- No `accept`: phones do not know .stl and would grey the files out. -->
           <input bind:this={picker} type="file" name="stl" hidden aria-label="STL file" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) desk.onopen(f); }} />
-          <button type="button" class="btn" disabled={desk.opening} onclick={() => picker!.click()}>Open STL</button>
+          <button type="button" class="btn" disabled={desk.opening} onclick={() => picker!.click()}><Icon name="open" />Open STL</button>
         {/if}
       </div>
     {/if}
     {#if desk.open === pipe.source && SHAPES[pipe.source.id]}
       <div class="controls" {...edits}>
         {#each params(pipe.source.id, desk.unit) as param (param.key)}
-          <Control {param} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
+          <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
         {/each}
       </div>
     {/if}
@@ -98,7 +98,7 @@
         <div class="step" class:open>
           <div class="row">
             <button type="button" class="code" aria-expanded={open} aria-label="{def.label}: {code}" onclick={() => toggle(op)}>
-              <code>{op.on ? '' : '# '}{code}</code>
+              <Code text={(op.on ? '' : '# ') + code} />
             </button>
             <button type="button" class="icon" aria-label="Move {def.label} up" disabled={i === 0} onclick={() => move(i, -1)}><Icon name="up" /></button>
             <button type="button" class="icon" aria-label="Move {def.label} down" disabled={i === pipe.ops.length - 1} onclick={() => move(i, 1)}><Icon name="down" /></button>
@@ -109,19 +109,19 @@
             <div class="controls" {...edits}>
               {#if open}<p class="hint">{def.hint}</p>{/if}
               {#each params(op.id, desk.unit) as param (param.key)}
-                <Control {param} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
+                <Control {param} remember={desk.remember} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
               {/each}
+              {#if stage.rough.some(Boolean)}<p class="hint">After a deformation, sharp edges can be a few tenths of a mm off in this preview. The Python result is measured exactly.</p>{/if}
               {#if def.warn?.(op.values, stage.before)}<p class="hint" role="status">{def.warn(op.values, stage.before)}</p>{/if}
-              {#if stage.rough.some(Boolean)}<p class="hint">After a deformation this preview is approximate. The Python result is measured exactly.</p>{/if}
             </div>
           {/if}
         </div>
         {#if op.other && stage.other}
           <div role="group" aria-label="{def.label}: second shape">
-            <Steps pipe={op.other} plan={stage.other} {desk} depth={depth + 1} at={def.joins!.at(stage.before)} />
+            <Steps pipe={op.other} plan={stage.other} {desk} depth={depth + 1} />
           </div>
           {#each closing(stage) as text (text)}
-            <code class="closing" class:deeper={text !== ')'}>{op.on ? '' : '# '}{text}{i === last && text === ')' ? ',' : ''}</code>
+            <div class="closing" class:deeper={text !== ')'}><Code text={(op.on ? '' : '# ') + text + (i === last && text === ')' ? ',' : '')} /></div>
           {/each}
         {/if}
       </li>
@@ -149,13 +149,12 @@
 <style>
   .steps { display: grid; grid-template-columns: minmax(0, 1fr); --in: calc(var(--space-md) + var(--space-lg) + var(--depth) * var(--space-md)); }
   ol, ul { margin: 0; padding: 0; list-style: none; }
-  code { font-family: var(--font-code); font-size: var(--text-sm); }
   .options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-md); padding: 0 var(--space-md) var(--space-xs) var(--in); font-size: var(--text-sm); color: var(--color-ink-2); }
   .options label { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 36px; cursor: pointer; }
   .options input { width: 18px; height: 18px; margin: 0; }
   .source, .step { border-block: 1px solid transparent; }
   .open { border-color: var(--color-rule); background: var(--color-paper); }
-  .open .code { color: var(--color-accent); }
+  .open .code { color: var(--color-accent); --code-value: currentColor; --code-mark: currentColor; }
   .source { display: grid; }
   .row { display: flex; align-items: stretch; padding-right: var(--space-xs); }
   .code { flex: 1; min-width: 0; min-height: 40px; padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--in); border: 0; background: none; color: var(--color-ink); text-align: left; overflow-wrap: anywhere; line-height: 1.4; cursor: pointer; }

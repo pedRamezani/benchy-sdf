@@ -1,13 +1,19 @@
 <script lang="ts">
   import { isNumber, type Param } from '../lib/ops';
+  import { wheel } from '../lib/wheel';
 
-  let { param, value, id, onchange }: { param: Param; value: number | string; id: string; onchange: (v: number | string) => void } = $props();
+  let { param, value, id, onchange, remember }: { param: Param; value: number | string; id: string; onchange: (v: number | string) => void; remember: () => void } = $props();
 
   function typed(e: Event & { currentTarget: HTMLInputElement }) {
     if (!isNumber(param)) return;
     const v = e.currentTarget.valueAsNumber;
     if (Number.isFinite(v)) onchange(Math.min(param.max, Math.max(param.min, v)));
     e.currentTarget.value = String(value);
+  }
+  function scrolled(by: number, first: boolean) {
+    if (!isNumber(param)) return;
+    if (first) remember();
+    onchange(Number(Math.min(param.max, Math.max(param.min, Number(value) + by * param.step)).toPrecision(9)));
   }
 </script>
 
@@ -16,7 +22,7 @@
     <label for={id}>{param.label}</label>
     <input {id} name={id} type="range" min={param.min} max={param.max} step={param.step} {value} oninput={(e) => onchange(e.currentTarget.valueAsNumber)} />
     <span class="reading">
-      <input type="number" name="{id}-value" aria-label="{param.label}, exact value" min={param.min} max={param.max} step={param.step} {value} onchange={typed} />
+      <input {@attach wheel(scrolled)} type="number" name="{id}-value" aria-label="{param.label}, exact value" min={param.min} max={param.max} step={param.step} {value} onchange={typed} />
       <span aria-hidden="true">{param.unit.trim()}</span>
     </span>
   </div>

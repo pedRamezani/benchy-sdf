@@ -14,6 +14,7 @@ An operation shown in the app exists twice: a method in `src/benchysdf/sdf.py` a
 
 ## Shapes and nesting
 
+- In the app a shape is centred on the origin and is placed by operations. `center=` is a convenience of the Python functions only.
 - A shape is a function in `shapes.py` and an entry in `SHAPES` in `ops.ts`, and needs a fixture like an operation. Its Python needs the formula and its triangles; add it to `SHAPES` in `tests/test_sdf.py`.
 - An operation with `joins` carries a second pipe in `other`. Its `glsl` gets that shape as `g`, its `box` gets that box. `plan()` walks the whole tree once and hands every operation and source a slot for its numbers; the panel, the code, the shader and the uniforms all read the plan.
 

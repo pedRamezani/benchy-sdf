@@ -4,7 +4,7 @@ A true signed distance field of 3DBenchy, built from the CAD (STEP) solid, that 
 
 ## Try it
 
-Open `viewer.html` in a browser. Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Added shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows. (`make web-install web-build` creates the file if it is missing.)
+Open `viewer.html` in a browser. Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out. (`make web-install web-build` creates the file if it is missing.)
 
 ## Python
 
@@ -96,6 +96,6 @@ Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The model is CC0. The fonts inside `viewer.html` (Geologica, Atkinson Hyperlegible Mono) are under the SIL Open Font License 1.1.
+MIT, see [LICENSE](LICENSE). The model is CC0. The fonts inside `viewer.html` (Geologica, Atkinson Hyperlegible Mono) are under the SIL Open Font License 1.1. Its icons are from [Lucide](https://lucide.dev) (ISC).
 
 Contributing, or working with a coding agent: start at [AGENTS.md](AGENTS.md).

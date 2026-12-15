@@ -8,8 +8,10 @@
   import { type FieldData, load } from './lib/data';
   import type { Stats } from './lib/mesher';
   import MeshWorker from './lib/mesher.worker?worker&inline';
+  import { opened, places } from './lib/handles';
   import { open, type Opened } from './lib/open';
-  import { AXES, type Box, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
+  import Icon from './components/Icon.svelte';
+  import { AXES, type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
@@ -26,6 +28,8 @@
   const base = $derived<Box>((own ? own.data.variants.original : boat?.variants[model])?.bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
   // The line of code that is open for editing, which is also what has arms in the preview.
   let selected = $state<Op | Source>();
+  let turn = $state(false);
+  const placeable = $derived.by(() => { const all = places(base, pipe); return all[opened(all, selected)]?.placed; });
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
   let history = $state.raw<string[]>([]);
@@ -89,6 +93,22 @@
   }
   const covered = $derived(phone ? Math.min(shown.current, stops[1]) : 0);
 
+  const FIELD = 'input[type=number]';
+  // Inside another page the keyboard can take its height from this one, which must not pass for a screen lying on its side.
+  function sized() {
+    if (!phone || innerWidth !== width || !document.activeElement?.matches(FIELD)) height = innerHeight;
+    width = innerWidth;
+  }
+  // Every number field goes to the same spot at the top of the sheet, so what the browser did to show the first one
+  // above the keyboard also fits the next. Again a little later, as the browser may scroll while the keyboard opens.
+  function focused(e: FocusEvent & { currentTarget: HTMLElement }) {
+    const field = e.target as HTMLElement, sheet = e.currentTarget;
+    if (!phone || !field.matches(FIELD)) return;
+    const place = () => { if (document.activeElement === field) sheet.scrollBy({ top: field.getBoundingClientRect().top - sheet.getBoundingClientRect().top - 12, behavior: 'instant' }); };
+    place();
+    for (const ms of [120, 400]) setTimeout(place, ms);
+  }
+
   // Elsewhere the two sit side by side and the line between them can be dragged.
   const PANEL = 432, LEAST = 320, KEPT = 'benchysdf-panel';
   let wish = $state(PANEL);
@@ -119,12 +139,32 @@
     const now = encode({ model, ...pipe });
     if (history.at(-1) !== now) history = [...history.slice(-99), now];
   }
+  // What undo took back, next one first. It only counts while the shape is still the one undo left behind.
+  let undone = $state.raw<{ at: string; list: string[] }>({ at: '', list: [] });
+  const ahead = $derived(undone.list.length && undone.at === encode({ model, ...pipe }) ? undone.list : []);
+  const items = (p: Pipe): (Op | Source)[] => [p.source, ...p.ops.flatMap((op) => [op, ...(op.other ? items(op.other) : [])])];
+  function restore(hash: string) {
+    const open = items(pipe).findIndex((x) => x === selected), many = items(pipe).length;
+    show(decode(hash, unit));
+    // Keep the same line open if there still is one.
+    const now = items(pipe);
+    selected = open < 0 ? undefined : now.length === many ? now[open] : now[Math.min(open, now.length - 1)];
+  }
   function undo() {
-    let last = history.at(-1);
-    while (last !== undefined && last === encode({ model, ...pipe })) { history = history.slice(0, -1); last = history.at(-1); }
+    const now = encode({ model, ...pipe }), back = [...history], list = [now, ...ahead];
+    while (back.at(-1) === now) back.pop();
+    const last = back.pop();
+    history = back;
     if (last === undefined) return;
-    history = history.slice(0, -1);
-    show(decode(last, unit));
+    restore(last);
+    undone = { at: encode({ model, ...pipe }), list };
+  }
+  function redo() {
+    const [next, ...list] = ahead;
+    if (!next) return;
+    history = [...history, encode({ model, ...pipe })];
+    restore(next);
+    undone = { at: encode({ model, ...pipe }), list };
   }
   // Which example the shape is right now; undefined once they were changed. Follows undo and links too.
   const same = (a: Pipe, b: Pipe) => encode({ model: 'original', ...a }) === encode({ model: 'original', ...b });
@@ -155,7 +195,9 @@
     show(parked ?? { model: 'original', ...bare() });
   }
   function keys(e: KeyboardEvent) {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z' && !(e.target as HTMLElement).matches('input[type=number]')) { e.preventDefault(); undo(); }
+    if (!(e.metaKey || e.ctrlKey) || (e.target as HTMLElement).matches('input[type=number]')) return;
+    const key = e.key.toLowerCase(), act = key === 'z' ? (e.shiftKey ? redo : undo) : key === 'y' && !e.shiftKey ? redo : undefined;
+    if (act) { e.preventDefault(); act(); }
   }
   async function copy() {
     try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name)); copied = 'Copied'; }
@@ -183,7 +225,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} onhashchange={() => { closeFile(); show(decode(location.hash)); }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) openFile(f); }} bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window onkeydown={keys} onhashchange={() => { closeFile(); show(decode(location.hash)); }} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) openFile(f); }} onresize={sized} />
 
 {#snippet examples()}
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
@@ -192,29 +234,33 @@
   <Select label="Detail" value={detail} options={[0.5, 0.3, 0.2].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (detail = mm)} />
 {/snippet}
 
-<div class="shell" class:phone style:--shown="{shown.current}px" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
+<div class="shell" class:phone style:--tall="{height}px" style:--shown="min({shown.current}px, 100dvh)" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
   <header>
     <h1>Benchy SDF</h1>
     {#if !phone}{@render examples()}{/if}
-    <button type="button" class="btn" disabled={!history.length} onclick={undo}>Undo</button>
+    <div class="back">
+      <button type="button" class="btn" aria-label="Undo" title="Undo" disabled={!history.length} onclick={undo}><Icon name="undo" /></button>
+      <button type="button" class="btn" aria-label="Redo" title="Redo" disabled={!ahead.length} onclick={redo}><Icon name="redo" /></button>
+    </div>
     <div class="export">
       {#if !phone}{@render details()}{/if}
       <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={download}>
-        {busy ? `Meshing ${Math.round(busy * 100)}%` : 'Download STL'}
+        {#if !busy}<Icon name="download" />{/if}{busy ? `Meshing ${Math.round(busy * 100)}%` : 'Download STL'}
       </button>
     </div>
   </header>
 
   <main>
     <section class="stage" aria-label="Preview">
-      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} {base} {unit} bind:selected {remember} onfail={fail} bind:canvas />
+      <Viewport {renderer} subject={own} {model} {pipe} {slice} {covered} {base} {unit} bind:selected bind:turn {remember} onfail={fail} onfull={() => (note = `A shape can have ${MAX_OPS} operations, and placing this would need one more.`)} bind:canvas />
       {#if failed}
         <p class="state" role="alert">The preview stopped while {failed}. The Python on this page still works.</p>
       {:else if !renderer}
         <p class="state" role="status">Unpacking the distance field</p>
       {/if}
       <p class="note" role="status">{opening === undefined ? note : `Measuring the distance field, ${Math.round(opening * 100)}%`}</p>
-      <div class="slice ticks" class:on={slice.on} inert={phone && stop === 2}>
+      <div class="tools" inert={phone && stop === 2}>
+        <div class="slice ticks" class:on={slice.on}>
           <label class="toggle"><input type="checkbox" name="slice" bind:checked={slice.on} />Slice</label>
           {#if slice.on}
             <Select label="Across" hideLabel value={slice.axis} options={AXES.map((axis, i) => ({ value: i, label: axis }))} onchange={(i) => (slice.axis = i)} />
@@ -222,6 +268,13 @@
             <output>{slice.at.toFixed(1)} mm</output>
           {/if}
         </div>
+        {#if placeable}
+          <div class="mode" role="group" aria-label="Handles">
+            <button type="button" aria-pressed={!turn} onclick={() => (turn = false)}><Icon name="move" />Move</button>
+            <button type="button" aria-pressed={turn} onclick={() => (turn = true)}><Icon name="turn" />Turn</button>
+          </div>
+        {/if}
+      </div>
     </section>
 
     {#if !phone}
@@ -244,9 +297,9 @@
         {:else}
           <h2>Python</h2>
         {/if}
-        <button type="button" class="btn" onclick={copy}>{copied || 'Copy Python'}</button>
+        <button type="button" class="btn" onclick={copy}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
-      <div class="scroll" inert={phone && stop === 0}>
+      <div class="scroll" inert={phone && stop === 0} onfocusin={focused}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
         <Program {pipe} {base} {unit} file={own?.name} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
       </div>
@@ -258,12 +311,24 @@
   .shell { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: clip; }
   header { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); background: var(--color-paper-2); }
   h1 { font-size: var(--text-lg); margin-right: var(--space-md); white-space: nowrap; }
+  .back { display: flex; gap: var(--space-xs); }
+  .back .btn { width: 36px; padding: 0; }
+  @media (pointer: coarse) { .back .btn { width: 44px; } }
   .export { display: flex; align-items: center; gap: var(--space-md); margin-left: auto; }
   main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); min-height: 0; }
   .stage { position: relative; min-width: 0; min-height: 0; overflow: clip; }
   .state { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-xl); color: var(--color-muted); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
   .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
-  .slice.ticks { position: absolute; left: var(--space-md); bottom: var(--space-md); display: grid; grid-template-columns: auto; align-items: center; gap: var(--space-sm); max-width: calc(100% - 2 * var(--space-md)); padding: var(--space-2xs) var(--space-md); background: var(--color-paper); font-size: var(--text-sm); }
+  /* One row; without room for both, the handles go above the slice. */
+  .tools { position: absolute; left: var(--space-md); right: var(--space-md); bottom: var(--space-md); display: flex; flex-wrap: wrap-reverse; align-items: center; gap: var(--space-sm); pointer-events: none; }
+  .tools > * { pointer-events: auto; }
+  .mode { display: flex; font-size: var(--text-sm); }
+  .mode button { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-muted); background: var(--color-paper); color: var(--color-ink-2); font: inherit; cursor: pointer; }
+  .mode button:first-child { border-radius: var(--radius-card) 0 0 var(--radius-card); }
+  .mode button:last-child { margin-left: -1px; border-radius: 0 var(--radius-card) var(--radius-card) 0; }
+  .mode button:hover { background: var(--color-paper-3); }
+  .mode button[aria-pressed="true"] { background: var(--color-ink-2); color: var(--color-paper); }
+  .slice.ticks { position: relative; display: grid; grid-template-columns: auto; align-items: center; gap: var(--space-sm); max-width: 100%; padding: var(--space-2xs) var(--space-md); background: var(--color-paper); font-size: var(--text-sm); }
   .slice.on { grid-template-columns: auto auto minmax(0, 1fr) 4.8rem; width: 34rem; }
   .slice input[type='range'] { width: 100%; }
   output { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-ink-2); text-align: right; white-space: nowrap; }
@@ -288,15 +353,17 @@
   .phone h1 { margin: 0 auto 0 0; }
   .phone .export { margin: 0; }
   .phone main { position: absolute; inset: 0; display: block; }
-  .phone .stage { height: 100%; }
+  .phone .stage { height: var(--tall); }
   .phone .state { bottom: var(--head); }
   .phone .note { top: calc(var(--space-3xl) - var(--space-lg)); }
   /* Stops rising where the boat does, so the sheet slides over it instead of pushing it into the header. */
-  .phone .slice.ticks { bottom: calc(var(--covered) + var(--space-sm)); }
+  .phone .tools { bottom: calc(var(--covered) + var(--space-sm)); }
   .phone .panel { position: absolute; inset: auto 0 0; z-index: var(--z-raised); height: var(--full); border: 0; border-top: 1px solid var(--color-rule-2); transform: translateY(calc(var(--full) - var(--shown))); }
   .phone .head { gap: var(--space-md); height: var(--head); padding-block: 0; }
   .phone h2 { flex: 1; max-width: none; height: 100%; }
   .phone .scroll { padding-bottom: calc(var(--full) - var(--shown)); scrollbar-gutter: auto; }
+  /* Room for the last field to move to the top, see focused(). */
+  .phone .scroll:has(:global(input[type='number']:focus)) { padding-bottom: var(--full); }
   .grip { position: relative; width: 100%; height: 100%; padding: var(--space-sm) 0 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; touch-action: none; cursor: grab; }
   .grip:focus-visible { outline-offset: -2px; }
   /* The bar that says "pull me", centred on the sheet rather than on the button. */

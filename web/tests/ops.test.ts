@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
 import { mesh, stl } from '../src/lib/mesher';
+import { half, spline } from '../src/lib/data';
+import { fromHalf } from '../src/lib/solid';
+import { tokens } from '../src/lib/code';
+import { places, put, settle, stance, turned, where } from '../src/lib/handles';
 import { count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES } from '../src/lib/ops';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
@@ -82,8 +86,54 @@ test('nested pipes are cleaned up and counted like the rest', () => {
   expect(read([['twist', { rate: 2 }, 1]])).toEqual({ model: 'original', ...boat(create('twist', { rate: 2 })) });
 });
 
+test('links from when shapes held their own place still mean the same', () => {
+  const read = (x: unknown) => decode('#' + encodeURIComponent(JSON.stringify(x)));
+  const { ops, source } = read([['torus', { radius: 20, x: 5, y: 0, z: 4 }], ['union', {}, 1, [['sphere', { radius: 10, x: 0, y: 0, z: 0 }], ['stretch', { x: 2 }, 1]]]]);
+  expect(source).toEqual(shape('torus', { radius: 20 }));
+  expect(ops.map((o) => o.id)).toEqual(['translate', 'union']);
+  expect(ops[0].values).toEqual({ x: 5, y: 0, z: 4 });
+  expect(ops[1].other!.ops.map((o) => o.id)).toEqual(['stretch']);
+});
+
+test('placing writes the last lines of a shape and nothing else', () => {
+  const pipe: Pipe = { source: shape('sphere'), ops: [create('translate', { x: 1 }), create('stretch'), create('union')] };
+  const ids = () => pipe.ops.map((o) => o.id);
+  const ball = () => places(base, pipe)[0];
+  expect(where(ball())).toEqual([0, 0, 0]);
+  expect(put(ball(), [4, 0, 2], 1, 0)).toBe(false); // no room
+  expect(put(ball(), [4, 0, 2], 1, 1)).toBe(true);
+  expect(ids()).toEqual(['translate', 'stretch', 'translate', 'union']);
+  expect(ball().at).toEqual([5, 0, 2]);
+  const line = pipe.ops[2];
+  settle(pipe, turned(stance(pipe), [1, 0, 0], 'z', 90, 0.5), 1);
+  expect(ids()).toEqual(['translate', 'stretch', 'rotate', 'translate', 'union']);
+  ball().at.forEach((v, i) => expect(v).toBeCloseTo([5, 0, 2][i])); // it turns on the spot
+  expect(line.id).toBe('translate');
+  settle(pipe, { turns: [{ axis: 'z', degrees: 0 }], move: [0, 0, 0] }, 1, Infinity, true);
+  expect(ids()).toEqual(['translate', 'stretch', 'union']);
+});
+
+test('any number of turns fits in three rotations', () => {
+  const map = (s: any, p: any) => s.turns.reduce((q: any, t: any) => OPS.rotate.map!(t, base)!(q), p);
+  for (const hard of [false, true]) {
+    let now = { turns: [], move: [0, 0, 0] } as any, long = { turns: [] as any[] };
+    for (const [axis, by] of hard ? [['y', 90], ['x', 30], ['z', 45], ['x', 15]] : [['x', 30], ['y', 45], ['x', -75], ['z', 100], ['y', 15], ['x', 160]]) {
+      now = turned(now, [0, 0, 0], axis as string, by as number, 0.5);
+      long.turns.push({ axis, degrees: by });
+      expect(now.turns.length).toBeLessThanOrEqual(3);
+    }
+    for (const p of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) map(now, p).forEach((v: number, i: number) => expect(v).toBeCloseTo(map(long, p)[i], 1));
+  }
+});
+
+test('code is coloured without changing it', () => {
+  for (const line of [...lines(base, EXAMPLES['Boat imprint']), '# .cut("z", -2.5, keep="above")', 'load("a \\" #1.stl")', "from benchysdf import benchy"]) expect(tokens(line).map((t) => t.text).join('')).toBe(line);
+  expect(tokens('.cut("z", -2.5)').filter((t) => t.kind === 'value').map((t) => t.text)).toEqual(['"z"', '-2.5']);
+  expect(tokens('# .twist(1)').map((t) => t.kind)).toEqual(['note']);
+});
+
 test('nested lines stay valid Python when some are switched off', () => {
-  const off = { ...create('twist'), on: false }, inner = { source: shape('sphere', { z: 0 }), ops: [create('shell'), off] };
+  const off = { ...create('twist'), on: false }, inner = { source: shape('sphere'), ops: [create('shell'), off] };
   const text = python(base, boat({ ...create('subtract', { smooth: 1 }, 1, inner) }, { ...create('union', {}, 1, inner), on: false }));
   expect(text).toBe(`from benchysdf import benchy, sphere
 
@@ -106,7 +156,7 @@ shape.save("benchy.3mf")
 });
 
 test('moving a slider never changes the shader, except to or from a hard seam', () => {
-  const twisted = (smooth: number, rate: number) => field(plan(base, boat(create('twist', { rate }), create('union', { smooth }, 1, { source: shape('box', { dx: rate * 9 }), ops: [] }))));
+  const twisted = (smooth: number, rate: number) => field(plan(base, boat(create('twist', { rate }), create('union', { smooth }, 1, { source: shape('box', { dx: rate * 9 }), ops: [] })))).source;
   expect(twisted(1, 1)).toBe(twisted(5, 2));
   expect(twisted(0, 1)).not.toBe(twisted(5, 1));
 });
@@ -131,4 +181,15 @@ test.each([
   const { file, stats } = stl(m);
   expect(file.byteLength).toBe(84 + 50 * stats.triangles);
   expect(Math.abs(stats.volume / volume - 1)).toBeLessThan(0.01);
+});
+
+test('the spline weights give back the samples they were made from', () => {
+  const dim = [3, 9, 6], at = (x: number, y: number, z: number) => (x * 9 + y) * 6 + z, samples = new Uint16Array(3 * 9 * 6);
+  for (let x = 0; x < 3; x++) for (let y = 0; y < 9; y++) for (let z = 0; z < 6; z++) samples[at(x, y, z)] = half(Math.hypot(x, y - 4, z - 2.2) - 2);
+  const c = spline(samples, dim), w = [1 / 6, 2 / 3, 1 / 6];
+  for (let y = 1; y < 8; y++) for (let z = 1; z < 5; z++) {
+    let sum = 0;
+    for (let i = 0; i < 27; i++) { const [a, b, d] = [Math.floor(i / 9), Math.floor(i / 3) % 3, i % 3]; sum += w[a] * w[b] * w[d] * fromHalf(c[at(a, y + b - 1, z + d - 1)]); }
+    expect(sum).toBeCloseTo(fromHalf(samples[at(1, y, z)]), 2);
+  }
 });

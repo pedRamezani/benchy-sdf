@@ -13,6 +13,7 @@
   --color-rule: oklch(27% 0.014 235); --color-rule-2: oklch(34% 0.016 235);
   --color-accent: oklch(89% 0.19 126); --color-accent-hi: oklch(93% 0.17 126); --color-accent-ink: oklch(19% 0.04 126); --color-focus: oklch(89% 0.19 126);
   --point-lo: oklch(42% 0.04 245); --point-mid: oklch(70% 0.04 232); --point-hi: oklch(96% 0.02 215);
+  --color-code-value: oklch(84% 0.075 215);
   --color-slot: oklch(21% 0.016 235);
   --font-display: "Geologica", ui-sans-serif, system-ui, sans-serif; --font-body: "Geologica", ui-sans-serif, system-ui, sans-serif;
   --font-code: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
