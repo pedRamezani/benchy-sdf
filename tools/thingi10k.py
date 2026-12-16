@@ -5,6 +5,9 @@
 Each file is fetched from Hugging Face, compared with brute force on its raw triangles and deleted.
 Distances and signs may differ from a raw file that had to be repaired; whether the repair was right is
 judged by counting how many walls a ray crosses, which does not depend on the way triangles face.
+
+With --wrap, a refused file is loaded again with load(wrap=), with the skin the viewer picks, and checked against its
+raw triangles: everything within the skin is inside, and outside the distance is the one to the triangles minus the skin.
 """
 
 from __future__ import annotations
@@ -12,7 +15,9 @@ from __future__ import annotations
 import argparse
 import pathlib
 import random
+import re
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import warnings
@@ -63,13 +68,47 @@ def crossings(t: np.ndarray, p: np.ndarray, ray: np.ndarray) -> int:
     return int((hit & (u >= 0) & (v >= 0) & (u + v <= 1) & (far > 0)).sum())
 
 
-def check(path: pathlib.Path, rng: np.random.Generator) -> str:
+def skin(t: np.ndarray) -> float:
+    """The skin the viewer picks: about 3e5 triangles, rounded up to two digits."""
+    area = float(np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum() / 2)
+    v = t.reshape(-1, 3)
+    x = max(np.sqrt(8.4 * area / 3e5), float(np.linalg.norm(v.max(0) - v.min(0))) * 1e-3)
+    unit = 10.0 ** (np.floor(np.log10(x)) - 1)
+    return float(np.ceil(x / unit - 1e-9) * unit)
+
+
+def wrapped(path: pathlib.Path, rng: np.random.Generator) -> str:
+    t = triangles(path)
+    t = t[np.isfinite(t).all((1, 2))]
+    w = skin(t)
+    start = time.perf_counter()
+    try:
+        s = benchysdf.load(path, on_bed=False, wrap=w)
+    except ValueError as e:
+        return f"WRAP refused: {str(e).split(': ', 1)[-1]}"
+    took = time.perf_counter() - start
+    normal = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-30)
+    pick = rng.integers(len(t), size=60)
+    corner = rng.dirichlet(np.ones(3), 60)
+    p = (t[pick] * corner[:, :, None]).sum(1) + normal[pick] * rng.uniform(-3, 3, (60, 1)) * w
+    for x, mine in zip(p, s(p), strict=True):
+        d = distance(t, x)
+        if d < 0.8 * w and mine >= 0:
+            return f"WRAP HOLE {mine:.3g} within the skin at {x.tolist()}"
+        if mine > 0 and abs(mine - (d - w)) > 0.25 * w:
+            return f"WRAP DISTANCE {mine:.3g} where {d - w:.3g} at {x.tolist()}"
+    return f"wrapped: {w:g} mm, {len(s.F)} triangles, {took:.1f} s"
+
+
+def check(path: pathlib.Path, rng: np.random.Generator, wrap: bool = False) -> str:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
             s = benchysdf.load(path, on_bed=False)
         except ValueError as e:
-            return f"refused: {str(e).split(': ', 1)[-1]}"
+            why = f"refused: {str(e).split(': ', 1)[-1]}"
+            return f"{why}; {wrapped(path, rng)}" if wrap else why
     t, (lo, hi) = triangles(path), s.bounds
     diag = float(np.linalg.norm(hi - lo))
     p = rng.uniform(lo, hi, (30, 3))
@@ -93,6 +132,7 @@ def main() -> None:
     args.add_argument("count", type=int, nargs="?", default=50)
     args.add_argument("--seed", type=int, default=0)
     args.add_argument("--max-mb", type=float, default=30)
+    args.add_argument("--wrap", action="store_true", help="load refused files again with a skin")
     a = args.parse_args()
     with urllib.request.urlopen(f"{URL}/metadata/file_ids.txt") as r:
         ids = random.Random(a.seed).sample(r.read().decode().split(), a.count)
@@ -105,10 +145,10 @@ def main() -> None:
                     big = int(r.headers.get("Content-Length") or 0) > a.max_mb * 1e6
                     if not big:
                         path.write_bytes(r.read())
-                result = "skipped: too large" if big else check(path, np.random.default_rng(int(i)))
+                result = "skipped: too large" if big else check(path, np.random.default_rng(int(i)), a.wrap)
             except urllib.error.URLError as e:
                 result = f"skipped: {e.reason}"
-            tally[result.split(" at ")[0].split(" by ")[0]] += 1
+            tally[re.sub(r"(wrapped):.*", r"\1", result.split(" at ")[0].split(" by ")[0])] += 1
             if result not in ("exact", "repaired"):
                 print(i, result, flush=True)
     for name, n in tally.most_common():

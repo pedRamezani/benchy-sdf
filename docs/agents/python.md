@@ -24,4 +24,4 @@
 ## Tests
 
 - New `Field` operations go in `FIELDS` in `tests/test_sdf.py`, new deformations in `test_deformed_is_still_exact`. Both lists check against brute force.
-- After changing `_stl.h`, also run `uv run python tools/thingi10k.py 100`. It downloads real, often broken files one at a time and checks `load()` on them. Not part of `make test`, because it needs the network.
+- After changing `_stl.h`, also run `uv run python tools/thingi10k.py 100`. It downloads real, often broken files one at a time and checks `load()` on them. Not part of `make test`, because it needs the network. Add `--wrap` to also load the refused ones with a skin and check that against their raw triangles; open files are rare there (1 in about 400).
