@@ -16,6 +16,8 @@
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
 
+  /** g/cm³, the density SDF.mass() assumes. */
+  const PLA = 1.24;
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state.raw<Renderer>();
   let boat = $state.raw<FieldData>();
@@ -225,7 +227,7 @@
       });
       if (!stats.triangles) throw new Error('nothing is left of the shape');
       await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
-      note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${stats.triangles.toLocaleString('en')} triangles`;
+      note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${(stats.volume * PLA / 1000).toFixed(1)} g in PLA, centre of mass at (${stats.center.map((x) => (x + 0).toFixed(1).replace(/^-0\.0$/, '0.0')).join(', ')}) mm, ${stats.triangles.toLocaleString('en')} triangles`;
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : e}`; }
     busy = 0;
   }

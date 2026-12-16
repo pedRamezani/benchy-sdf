@@ -168,10 +168,10 @@ function sample(f: (x: number, y: number, z: number) => number, n: number, voxel
 }
 
 test.each([
-  ['sphere', (x: number, y: number, z: number) => Math.hypot(x, y, z) - 5, (4 / 3) * Math.PI * 125],
+  ['sphere', (x: number, y: number, z: number) => Math.hypot(x - 1, y, z + 2) - 5, (4 / 3) * Math.PI * 125, [1, 0, -2]],
   // Flat faces exactly on grid planes are the classic way to get holes and zero-area triangles.
-  ['box', (x: number, y: number, z: number) => Math.max(Math.abs(x - 0.013), Math.abs(y - 0.013), Math.abs(z - 0.013)) - 4, 512]
-])('meshes a %s into a closed solid', (_, f, volume) => {
+  ['box', (x: number, y: number, z: number) => Math.max(Math.abs(x - 0.013), Math.abs(y - 0.013), Math.abs(z - 0.013)) - 4, 512, [0.013, 0.013, 0.013]]
+])('meshes a %s into a closed solid', (_, f, volume, center) => {
   const m = mesh(sample(f, 60, 0.25)), edges = new Map<string, number>();
   for (let i = 0; i < m.triangles.length; i += 3) for (let k = 0; k < 3; k++) {
     const a = m.triangles[i + k], b = m.triangles[i + ((k + 1) % 3)];
@@ -181,6 +181,7 @@ test.each([
   const { file, stats } = stl(m);
   expect(file.byteLength).toBe(84 + 50 * stats.triangles);
   expect(Math.abs(stats.volume / volume - 1)).toBeLessThan(0.01);
+  stats.center.forEach((x, k) => expect(x).toBeCloseTo(center[k], 2));
 });
 
 test('the spline weights give back the samples they were made from', () => {

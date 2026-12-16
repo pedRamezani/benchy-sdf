@@ -34,9 +34,8 @@ dev = [
     "deptry>=0.25.1",
     "ty>=0.0.24",
     "ruff>=0.15.7",
-    "mkdocs>=1.6.1",
-    "mkdocs-material>=9.7.6",
     "mkdocstrings[python]>=1.0.3",
+    "zensical>=0.0.67",
 ]
 
 [build-system]

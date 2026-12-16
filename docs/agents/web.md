@@ -20,6 +20,7 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - `touch-action` does nothing on parts of an SVG: set it on the HTML element around them, and test drags with real touch events.
 - Once the view rests, `Viewport.svelte` averages eight pictures, each shifted by part of a pixel, for smooth edges. Anything new stops that after the current picture.
 - `Viewport.svelte` picks the resolution from the time the GPU took for the last picture. Keep that in mind before adding cost to `map()`: phones run this too.
+- After an export, the note gives size, volume, weight in PLA (1.24 g/cm³) and centre of mass, measured on the exported mesh by `stl()` in `mesher.ts`. They should match `SDF.mass()`; the e2e test compares them for the boat.
 
 ## Tests
 

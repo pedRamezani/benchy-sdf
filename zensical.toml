@@ -1,0 +1,54 @@
+[project]
+site_name = "benchysdf"
+site_description = "Exact, transformable signed distance field of 3DBenchy"
+nav = [
+  { "Home" = "index.md" },
+  { "Reference" = "reference.md" },
+]
+
+# The README also links to files outside docs/.
+[project.validation.links]
+not_found = "info"
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["src"]
+
+[project.theme]
+language = "en"
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.tabs",
+  "navigation.top",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "white"
+accent = "deep orange"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "black"
+accent = "deep orange"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.arithmatex.generic = true
+pymdownx.snippets = {}
+# Code blocks: coloured by Pygments, also `#!python inline()` code.
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}

@@ -370,6 +370,10 @@ test('downloads a printable STL', async ({ page }) => {
   const [, x, y, z, volume] = (await page.getByText(/cm³/).textContent())!.match(/([\d.]+) × ([\d.]+) × ([\d.]+) mm, ([\d.]+)/)!.map(Number);
   expect(x).toBeCloseTo(60, 0); expect(y).toBeCloseTo(31, 0); expect(z).toBeCloseTo(48, 0);
   expect(Math.abs(volume - 15.55)).toBeLessThan(0.1);
+  // SDF.mass() says 19.28 g with the centre of mass at (1.38, -0.00, 13.52).
+  const [, grams, ...center] = (await page.getByText(/cm³/).textContent())!.match(/([\d.]+) g in PLA, centre of mass at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\) mm/)!.map(Number);
+  expect(Math.abs(grams - 19.28)).toBeLessThan(0.15);
+  [1.38, 0, 13.52].forEach((x, k) => expect(Math.abs(center[k] - x)).toBeLessThan(0.15));
 });
 
 const pick = (page: any, name: string, buffer: Uint8Array) => page.locator('input[name=stl]').setInputFiles({ name, mimeType: '', buffer: Buffer.from(buffer) });
