@@ -6,7 +6,8 @@
   import Select from './components/Select.svelte';
   import Viewport from './components/Viewport.svelte';
   import { type FieldData, load } from './lib/data';
-  import type { Stats } from './lib/mesher';
+  import { FINE, type Stats } from './lib/mesher';
+  import type { Ask } from './lib/mesher.worker';
   import MeshWorker from './lib/mesher.worker?worker&inline';
   import { opened, places } from './lib/handles';
   import { open, type Opened } from './lib/open';
@@ -35,7 +36,6 @@
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
   let history = $state.raw<string[]>([]);
-  let detail = $state(0.3);
   let busy = $state(0);
   let note = $state('');
   let copied = $state('');
@@ -66,6 +66,9 @@
   const HEAD = 72, TOP = 72;
   let width = $state(innerWidth), height = $state(innerHeight);
   const phone = $derived(width <= 960 && height > width);
+  // Finer detail takes longer and more memory: phones start one step coarser.
+  let picked = $state<number>();
+  const detail = $derived(picked ?? (phone ? 0.2 : 0.1));
   const stops = $derived([HEAD, Math.round(height * 0.5), height - TOP]);
   let stop = $state(0);
   const shown = new Tween(HEAD, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, easing: cubicOut });
@@ -217,14 +220,29 @@
     if (!renderer || busy) return;
     busy = 0.01; note = '';
     try {
-      const grid = (renderer.use(model), await renderer.grid($state.snapshot(pipe) as Pipe, detail * unit, (t) => (busy = t * 0.6)));
-      busy = 0.7;
-      const { file, stats } = await new Promise<{ file: ArrayBuffer; stats: Stats }>((ok, no) => {
-        const w = new MeshWorker();
-        w.onmessage = (e) => { ok(e.data); w.terminate(); };
-        w.onerror = (e) => { no(new Error(e.message)); w.terminate(); };
-        w.postMessage(grid, [grid.values.buffer]);
+      // A coarse grid finds where the surface is, finer blocks there find its crossings, and the field's slope at
+      // each crossing makes sharp edges come out sharp. Last the worker merges triangles where that changes the
+      // surface by less than a tenth of the detail, which flat and gently curved parts allow most.
+      const shape = $state.snapshot(pipe) as Pipe, voxel = detail * unit, w = new MeshWorker();
+      const ask = <T,>(message: Ask, transfer: Transferable[]) => new Promise<T>((ok, no) => {
+        w.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data));
+        w.onerror = (e) => no(new Error(e.message));
+        w.postMessage(message, transfer);
       });
+      let result: { file: ArrayBuffer; stats: Stats };
+      try {
+        renderer.use(model);
+        const coarse = await renderer.grid(shape, voxel * FINE, (t) => (busy = t * 0.1));
+        const { origins } = await ask<{ origins: Float32Array }>({ coarse }, [coarse.values.buffer]);
+        renderer.use(model);
+        const values = await renderer.blocks(shape, origins, voxel, (t) => (busy = 0.1 + t * 0.4));
+        const { points } = await ask<{ points: Float32Array }>({ values }, [values.buffer]);
+        renderer.use(model);
+        const probes = await renderer.probe(shape, points, voxel * 0.02, (t) => (busy = 0.55 + t * 0.3));
+        busy = 0.9;
+        result = await ask({ probes, tolerance: voxel * 0.1 }, [probes.buffer]);
+      } finally { w.terminate(); }
+      const { file, stats } = result;
       if (!stats.triangles) throw new Error('nothing is left of the shape');
       await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
       note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${(stats.volume * PLA / 1000).toFixed(1)} g in PLA, centre of mass at (${stats.center.map((x) => (x + 0).toFixed(1).replace(/^-0\.0$/, '0.0')).join(', ')}) mm, ${stats.triangles.toLocaleString('en')} triangles`;
@@ -239,7 +257,7 @@
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
 {/snippet}
 {#snippet details()}
-  <Select label="Detail" value={detail} options={[0.5, 0.3, 0.2].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (detail = mm)} />
+  <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (picked = mm)} />
 {/snippet}
 
 <div class="shell" class:phone style:--tall="{height}px" style:--shown="min({shown.current}px, 100dvh)" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">

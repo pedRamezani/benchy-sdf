@@ -362,7 +362,7 @@ test.describe('with a finger', () => {
 
 test('downloads a printable STL', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Detail' }).click();
-  await page.getByRole('option', { name: '0.5 mm' }).click();
+  await page.getByRole('option', { name: '0.3 mm' }).click();
   const wait = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download STL' }).click();
   const file = readFileSync(await (await wait).path());

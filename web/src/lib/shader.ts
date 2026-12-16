@@ -215,13 +215,28 @@ void main() {
   frag = col;
 }`;
 
-/** Evaluates the field at points from a texture, or on one z layer of a grid. */
+/**
+ * Evaluates the field at points from a texture, on one z layer of a grid, or, with block > 0, on blocks of 4 x 4 x 4
+ * points that far apart whose first corners the texture holds, 16 blocks to a row of 1024. With slope > 0 also its
+ * gradient, from four more points that far away.
+ */
 export const SAMPLE = `
-uniform sampler2D points; uniform bool grid; uniform vec3 start; uniform float step_;
+uniform sampler2D points; uniform bool grid; uniform vec3 start; uniform float step_; uniform float slope; uniform float block;
 out vec4 frag;
 void main() {
-  vec3 p = grid ? start + vec3(gl_FragCoord.xy - .5, 0) * step_ : texelFetch(points, ivec2(gl_FragCoord.xy), 0).xyz;
-  frag = vec4(map(p), 0, 0, 1);
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec3 p;
+  if (grid) p = start + vec3(gl_FragCoord.xy - .5, 0) * step_;
+  else if (block > 0.) {
+    int i = at.y * 1024 + at.x, b = i / 64, l = i % 64, w = textureSize(points, 0).x;
+    p = texelFetch(points, ivec2(b % w, b / w), 0).xyz + vec3(l % 4, l / 4 % 4, l / 16) * block;
+  } else p = texelFetch(points, at, 0).xyz;
+  vec3 g = vec3(0);
+  if (slope > 0.) {
+    vec2 k = vec2(1, -1);
+    g = (k.xyy * map(p + k.xyy * slope) + k.yyx * map(p + k.yyx * slope) + k.yxy * map(p + k.yxy * slope) + k.xxx * map(p + k.xxx * slope)) / (4. * slope);
+  }
+  frag = vec4(map(p), g);
 }`;
 
 /**
