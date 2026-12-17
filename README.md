@@ -114,6 +114,6 @@ Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The model is CC0. The fonts inside `web/viewer.html` (Geologica, Atkinson Hyperlegible Mono) are under the SIL Open Font License 1.1. Its icons are from [Lucide](https://lucide.dev) (ISC).
+MIT, see [LICENSE](LICENSE). The model is CC0: `models/3dbenchycad.step`, which all the data is built from, is the [3D Benchy CAD/STEP file](https://www.printables.com/model/1263390-3d-benchy-cadstep-file/files) on Printables. The fonts inside `web/viewer.html` (Geologica, Atkinson Hyperlegible Mono) are under the SIL Open Font License 1.1. Its icons are from [Lucide](https://lucide.dev) (ISC).
 
 Contributing, or working with a coding agent: start at [AGENTS.md](AGENTS.md).
