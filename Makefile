@@ -29,7 +29,7 @@ web: ## Start the web app with live reload
 	@cd web && npm run dev
 
 .PHONY: web-build
-web-build: ## Rebuild viewer.html
+web-build: ## Rebuild web/viewer.html
 	@cd web && npm run build
 
 .PHONY: web-test

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = [ROOT / "src/benchysdf/_core.cpp", ROOT / "src/benchysdf/_stl.h"]
+SOURCES = [ROOT / "src/benchysdf/_core.cpp", *sorted((ROOT / "src/benchysdf/core").glob("*.h"))]
 OUT = ROOT / "web/src/lib/core.wasm"
 EXPORTS = [
     "malloc",

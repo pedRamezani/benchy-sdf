@@ -10,7 +10,8 @@ from collections.abc import Callable
 import numpy as np
 
 from benchysdf import _mesh
-from benchysdf.sdf import AXES, Axis, Field, MeshSDF
+from benchysdf._util import AXES, Axis
+from benchysdf.sdf import Field, MeshSDF
 
 TOLERANCE = 0.005  # mm between a curved surface and its triangles
 

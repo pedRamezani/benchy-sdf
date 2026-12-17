@@ -1,0 +1,94 @@
+/** Exporting STL files and opening your own. */
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { build } from './build';
+import { ball, binary, cube } from './stl';
+import { opening, pick } from './e2e';
+
+opening();
+
+const fixtures = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8'));
+
+test('a shape can be the start, and exports under its name', async ({ page }) => {
+  await page.getByRole('combobox', { name: 'Start from' }).click();
+  await page.getByRole('option', { name: 'Box' }).click();
+  await expect(page.getByRole('button', { name: /^Box: / })).toHaveText('box((20, 20, 20))');
+  await expect(page.getByText('from benchysdf import box', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Lettering')).toHaveCount(0);
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download STL' }).click();
+  expect((await wait).suggestedFilename()).toBe('box.stl');
+  await expect(page.getByText(/^20.0 × 20.0 × 20.0 mm, 8.00 cm³/)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
+});
+
+
+test('downloads a printable STL', async ({ page }) => {
+  await page.getByRole('combobox', { name: 'Detail' }).click();
+  await page.getByRole('option', { name: '0.3 mm' }).click();
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download STL' }).click();
+  const file = readFileSync(await (await wait).path());
+  expect(file.length).toBe(84 + 50 * file.readUInt32LE(80));
+  const [, x, y, z, volume] = (await page.getByText(/cm³/).textContent())!.match(/([\d.]+) × ([\d.]+) × ([\d.]+) mm, ([\d.]+)/)!.map(Number);
+  expect(x).toBeCloseTo(60, 0); expect(y).toBeCloseTo(31, 0); expect(z).toBeCloseTo(48, 0);
+  expect(Math.abs(volume - 15.55)).toBeLessThan(0.1);
+  // SDF.mass() says 19.28 g with the centre of mass at (1.38, -0.00, 13.52).
+  const [, grams, ...center] = (await page.getByText(/cm³/).textContent())!.match(/([\d.]+) g in PLA, centre of mass at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\) mm/)!.map(Number);
+  expect(Math.abs(grams - 19.28)).toBeLessThan(0.15);
+  [1.38, 0, 13.52].forEach((x, k) => expect(Math.abs(center[k] - x)).toBeLessThan(0.15));
+});
+
+
+test('an STL of the boat measures like the CAD model', async ({ page }) => {
+  await page.locator('input[name=stl]').setInputFiles(new URL('../../models/3dbenchy.stl', import.meta.url).pathname);
+  await expect(page.getByText(/, read in/)).toBeVisible({ timeout: 90_000 });
+  console.log(await page.getByText(/, read in/).textContent());
+  // The file is centred on the bed, the CAD model is not. An offset does not care where the model is.
+  for (const { name, ops, surface } of fixtures.filter((f: any) => ['inflate', 'shell', 'hollow'].includes(f.name))) {
+    const pipe = build({ ops }), moved = surface.map((x: number, i: number) => (i % 3 ? x : x - 0.82466));
+    const all = await page.evaluate(([pipe, moved]) => Array.from((window as any).benchy.renderer.sample(pipe, moved) as Float32Array, Math.abs), [pipe, moved] as any[]);
+    all.sort((a, b) => a - b);
+    const mean = all.reduce((a, b) => a + b) / all.length;
+    console.log(name + ': mean ' + mean.toFixed(4) + ' max ' + all.at(-1)!.toFixed(3));
+    expect.soft(mean, name).toBeLessThan(0.02);
+    expect.soft(all.at(-1)!, name).toBeLessThan(0.15);
+  }
+});
+
+test('a small STL: controls fit its size, export works, the boat comes back', async ({ page }) => {
+  await page.goto('/#' + encodeURIComponent(JSON.stringify([['twist', { rate: 2 }, 1]])));
+  await page.waitForFunction(() => (window as any).benchy);
+  await expect(page.getByText('.twist(2)')).toBeVisible();
+  await pick(page, 'bead.stl', binary(ball(4)));
+  await expect(page.getByText('load("bead.stl")')).toBeVisible();
+  await expect(page.getByText(/^8 × 8 × 8 mm/)).toBeVisible();
+  await expect(page.getByText('.twist(2)')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add operation' }).click();
+  await page.getByRole('button', { name: /^Hollow/ }).click();
+  await expect(page.getByRole('button', { name: /^Hollow: / })).toHaveText('.hollow(0.24)');
+  await page.getByRole('button', { name: 'Add operation' }).click();
+  await page.getByRole('button', { name: /^Cut/ }).click();
+  await expect(page.getByRole('button', { name: /^Cut: / })).toHaveText('.cut("z", 2, keep="above")');
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download STL' }).click();
+  expect((await wait).suggestedFilename()).toBe('bead-sdf.stl');
+  await expect(page.getByText(/^(7.9|8.0) × (7.9|8.0) × 6.0 mm/)).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Benchy' }).click();
+  await expect(page.getByText('.twist(2)')).toBeVisible();
+  await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
+});
+
+test('a file that cannot be used changes nothing and says why', async ({ page }) => {
+  await pick(page, 'photo.jpg', new Uint8Array(500).fill(7));
+  await expect(page.getByText('photo.jpg could not be opened: this is not an STL file')).toBeVisible();
+  await pick(page, 'open.stl', binary(cube(20).slice(4)));
+  await expect(page.getByText('open.stl could not be opened: the mesh is an open surface')).toBeVisible();
+  await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
+  // A skin closes it, when asked. The cube without its bottom becomes a box open at the bottom, a little larger.
+  await page.getByRole('button', { name: 'Close it with a thin skin' }).click();
+  await expect(page.getByText(/^20\.\d × 20\.\d × 20\.\d mm, [\d,]+ triangles, closed with a 0\.\d+ mm skin/)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^load\("open\.stl", wrap=0\.\d+\)$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close it with a thin skin' })).toHaveCount(0);
+});

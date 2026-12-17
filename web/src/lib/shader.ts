@@ -20,7 +20,7 @@ uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float siz
 float shear(float h) { return 2. / (h + sqrt(h * h + 4.)); }
 vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 
-// How far a soft seam of width k moves the surface, see _smooth() in sdf.py.
+// How far a soft seam of width k moves the surface, see blend() in src/benchysdf/_util.py.
 float soft(float a, float b, float k) { if (k <= 0.) return 0.; float h = max(k - abs(a - b), 0.) / k; return h * h * k * .25; }
 // Distance to a corner from how far a point is beyond each of its two sides.
 float corner(vec2 q) { return length(max(q, 0.)) + min(max(q.x, q.y), 0.); }

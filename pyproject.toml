@@ -46,14 +46,14 @@ build-backend = "hatchling.build"
 packages = ["src/benchysdf"]
 
 [tool.hatch.build.targets.wheel.hooks.custom]
-path = "hatch_build.py"
+path = "tools/hatch_build.py"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "hatch_build.py", "README.md", "LICENSE"]
+include = ["src", "tests", "tools/hatch_build.py", "README.md", "LICENSE"]
 
 [tool.uv]
 # Recompile the native core whenever its source changes.
-cache-keys = [{ file = "pyproject.toml" }, { file = "hatch_build.py" }, { file = "src/benchysdf/_core.cpp" }, { file = "src/benchysdf/_stl.h" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "tools/hatch_build.py" }, { file = "src/benchysdf/_core.cpp" }, { file = "src/benchysdf/core/*.h" }]
 
 [tool.deptry.package_module_name_map]
 cadquery-ocp = "OCP"
@@ -118,7 +118,21 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S"]
 "tools/*" = ["S"]
-"hatch_build.py" = ["S603"]
+"tools/hatch_build.py" = ["S603"]
 
 [tool.ruff.format]
 preview = true
+
+# `uvx --with tox-uv tox` runs the tests on every supported Python.
+[tool.tox]
+env_list = ["3.10", "3.11", "3.12", "3.13", "3.14"]
+
+[tool.tox.env_run_base]
+skip_install = true
+pass_env = ["PYTHON_VERSION"]
+allowlist_externals = ["uv"]
+commands = [
+  ["uv", "sync", "--python", "{envpython}"],
+  ["uv", "run", "python", "-m", "pytest", "tests", "--cov", "--cov-config=pyproject.toml", "--cov-report=xml"],
+  ["ty", "check", "src", "tests"],
+]

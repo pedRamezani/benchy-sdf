@@ -1,11 +1,11 @@
 # Python package and C++ core
 
-- `sdf.py` holds the field classes, `shapes.py` the shapes with a formula, `export.py` the STL and 3MF writers, `_mesh.py` mesh helpers, `_core.cpp` the exact distance and the baked sampler.
-- `hatch_build.py` compiles `_core.cpp` at install time. `uv run` recompiles it after an edit; nothing compiles at import.
+- `sdf.py` holds the field classes and gets the operations from one mixin per kind in `ops/` (`offsets`, `booleans`, `folds`, `motion`, `warps`, `convert`); a new operation goes in the mixin it belongs to. `loading.py` has `benchy()` and `load()`, `mass.py` what `mass()` returns, `_util.py` shared helpers, `shapes.py` the shapes with a formula, `export.py` the STL and 3MF writers, `_mesh.py` mesh helpers, `_core.cpp` the C API of the C++ core, whose parts are in `core/`: `geometry.h`, `mesh.h` (the exact distance), `stl.h` (reading and repairing STL), `wrap.h` (the skin of `load(wrap=)`) and `parallel.h`.
+- `tools/hatch_build.py` compiles `_core.cpp` at install time. `uv run` recompiles it after an edit; nothing compiles at import.
 
 - `mass()` integrates over the closed surface (`moments()` in `_mesh.py`), so it is exact wherever `mesh()` is.
 
-- `_stl.h` reads and repairs STL files for `load()`. `load(wrap=)` instead closes anything with `wrap()` in `_core.cpp`, which needs the distance search and so cannot live in `_stl.h`. The app runs the same C++ as WebAssembly (`web/src/lib/core.wasm`): run `make wasm` after editing `_core.cpp` or `_stl.h`. A web test fails if you forget.
+- `core/stl.h` reads and repairs STL files for `load()`. `load(wrap=)` instead closes anything with `wrap()` in `core/wrap.h`, which needs the distance search. The app runs the same C++ as WebAssembly (`web/src/lib/core.wasm`): run `make wasm` after editing `_core.cpp` or anything in `core/`. A web test fails if you forget.
 
 ## What "exact" means here
 
@@ -23,5 +23,5 @@
 
 ## Tests
 
-- New `Field` operations go in `FIELDS` in `tests/test_sdf.py`, new deformations in `test_deformed_is_still_exact`. Both lists check against brute force.
-- After changing `_stl.h`, also run `uv run python tools/thingi10k.py 100`. It downloads real, often broken files one at a time and checks `load()` on them. Not part of `make test`, because it needs the network. Add `--wrap` to also load the refused ones with a skin and check that against their raw triangles; open files are rare there (1 in about 400).
+- New `Field` operations go in `FIELDS` in `tests/test_fields.py`, new deformations in `test_deformed_is_still_exact` in `tests/test_exact.py`. Both lists check against brute force.
+- After changing `core/stl.h`, also run `uv run python tools/thingi10k.py 100`. It downloads real, often broken files one at a time and checks `load()` on them. Not part of `make test`, because it needs the network. Add `--wrap` to also load the refused ones with a skin and check that against their raw triangles; open files are rare there (1 in about 400).

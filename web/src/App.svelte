@@ -6,9 +6,7 @@
   import Select from './components/Select.svelte';
   import Viewport from './components/Viewport.svelte';
   import { type FieldData, load } from './lib/data';
-  import { FINE, type Stats } from './lib/mesher';
-  import type { Ask } from './lib/mesher.worker';
-  import MeshWorker from './lib/mesher.worker?worker&inline';
+  import { meshed, summary } from './lib/export';
   import { opened, places } from './lib/handles';
   import { open, type Opened } from './lib/open';
   import Icon from './components/Icon.svelte';
@@ -17,8 +15,6 @@
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
 
-  /** g/cm³, the density SDF.mass() assumes. */
-  const PLA = 1.24;
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state.raw<Renderer>();
   let boat = $state.raw<FieldData>();
@@ -220,32 +216,10 @@
     if (!renderer || busy) return;
     busy = 0.01; note = '';
     try {
-      // A coarse grid finds where the surface is, finer blocks there find its crossings, and the field's slope at
-      // each crossing makes sharp edges come out sharp. Last the worker merges triangles where that changes the
-      // surface by less than a tenth of the detail, which flat and gently curved parts allow most.
-      const shape = $state.snapshot(pipe) as Pipe, voxel = detail * unit, w = new MeshWorker();
-      const ask = <T,>(message: Ask, transfer: Transferable[]) => new Promise<T>((ok, no) => {
-        w.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data));
-        w.onerror = (e) => no(new Error(e.message));
-        w.postMessage(message, transfer);
-      });
-      let result: { file: ArrayBuffer; stats: Stats };
-      try {
-        renderer.use(model);
-        const coarse = await renderer.grid(shape, voxel * FINE, (t) => (busy = t * 0.1));
-        const { origins } = await ask<{ origins: Float32Array }>({ coarse }, [coarse.values.buffer]);
-        renderer.use(model);
-        const values = await renderer.blocks(shape, origins, voxel, (t) => (busy = 0.1 + t * 0.4));
-        const { points } = await ask<{ points: Float32Array }>({ values }, [values.buffer]);
-        renderer.use(model);
-        const probes = await renderer.probe(shape, points, voxel * 0.02, (t) => (busy = 0.55 + t * 0.3));
-        busy = 0.9;
-        result = await ask({ probes, tolerance: voxel * 0.1 }, [probes.buffer]);
-      } finally { w.terminate(); }
-      const { file, stats } = result;
+      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe) as Pipe, detail * unit, (t) => (busy = Math.max(0.01, t)));
       if (!stats.triangles) throw new Error('nothing is left of the shape');
       await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
-      note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${(stats.volume * PLA / 1000).toFixed(1)} g in PLA, centre of mass at (${stats.center.map((x) => (x + 0).toFixed(1).replace(/^-0\.0$/, '0.0')).join(', ')}) mm, ${stats.triangles.toLocaleString('en')} triangles`;
+      note = summary(stats);
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : e}`; }
     busy = 0;
   }

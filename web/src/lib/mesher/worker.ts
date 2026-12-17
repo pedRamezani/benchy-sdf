@@ -1,4 +1,4 @@
-import { blocks, contour, corners, crossings, type Grid, type Lattice, merge, sparse, stl } from './mesher';
+import { blocks, contour, corners, crossings, type Grid, type Lattice, merge, sparse, stl } from '.';
 
 /**
  * Three steps, each answered with what the GPU has to work out next:
