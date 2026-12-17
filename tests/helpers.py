@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from benchysdf._native import core, i64, ptr
+from benchysdf.export import STL_RECORD
 
 
 def cloud(s, n, pad=5, seed=0):
@@ -38,7 +39,7 @@ def read_stl(path):
     raw = path.read_bytes()
     n = int(np.frombuffer(raw, "<u4", 1, 80)[0])
     assert len(raw) == 84 + 50 * n
-    tri = np.frombuffer(raw, np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), n, 84)["v"]
+    tri = np.frombuffer(raw, STL_RECORD, n, 84)["v"]
     return tri.astype(float)
 
 
@@ -62,7 +63,7 @@ def cube_triangles(size=20.0, at=(0, 0, 0)):
 
 
 def write_stl(path, t):
-    rec = np.zeros(len(t), np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    rec: np.ndarray[tuple[int], np.dtype[np.void]] = np.zeros(len(t), STL_RECORD)
     rec["v"] = t
     path.write_bytes(b"solid but binary".ljust(80) + np.uint32(len(t)).tobytes() + rec.tobytes())
     return path

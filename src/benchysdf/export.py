@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -20,10 +21,16 @@ _RELS = """<?xml version="1.0" encoding="UTF-8"?>
 Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"""
 
 
+# One triangle of a binary STL: normal, three corners, attribute bytes.
+# Typed by hand: numpy < 2.5 stubs call this dtype float64.
+_RECORD: Any = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+STL_RECORD: np.dtype[np.void] = _RECORD
+
+
 def stl_bytes(V: np.ndarray, F: np.ndarray) -> bytes:
     v = V[F].astype("<f4")
     n = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
-    rec = np.zeros(len(F), np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    rec: np.ndarray[tuple[int], np.dtype[np.void]] = np.zeros(len(F), STL_RECORD)
     rec["n"], rec["v"] = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30), v
     return b"benchysdf, units mm".ljust(80, b"\0") + np.array(len(F), "<u4").tobytes() + rec.tobytes()
 
