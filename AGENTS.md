@@ -5,6 +5,7 @@ A true signed distance field of 3DBenchy as a Python package (C++ core), plus a 
 - Python uses **uv**, the app in `web/` uses **npm**.
 - `make check` and `make test` for Python, `make web-test` for the app. `make help` lists the rest.
 - Units are mm, z is up, distances are negative inside.
+- `README.md` is kept short for people; details go in `docs/guide.md`. The docs (Zensical, published to GitHub Pages by `.github/workflows/docs.yml`) use the README as their home page, so its links and images use full GitHub URLs. Screenshots in `docs/assets/` are of the live app at 1280×720, twice the pixels, with `.handles` hidden.
 
 Read the one that matches your task:
 

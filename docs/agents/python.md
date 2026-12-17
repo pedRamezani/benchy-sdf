@@ -5,7 +5,7 @@
 
 - `mass()` integrates over the closed surface (`moments()` in `_mesh.py`), so it is exact wherever `mesh()` is.
 
-- `core/stl.h` reads and repairs STL files for `load()`. `load(wrap=)` instead closes anything with `wrap()` in `core/wrap.h`, which needs the distance search. The app runs the same C++ as WebAssembly (`web/src/lib/core.wasm`): run `make wasm` after editing `_core.cpp` or anything in `core/`. A web test fails if you forget.
+- `core/stl.h` reads and repairs STL files for `load()`. `load(wrap=)` instead closes anything with `wrap()` in `core/wrap.h`, which needs the distance search. The app runs the same C++ as WebAssembly (`web/src/lib/core.wasm`): run `make wasm` after editing `_core.cpp` or anything in `core/`. A web test fails if you forget. `core.sha256` hashes the source bytes, so run it after the pre-commit fixers have touched the files, not before.
 
 ## What "exact" means here
 
@@ -23,5 +23,6 @@
 
 ## Tests
 
+- CI type-checks on Python 3.10 to 3.14, and the lock gives older versions an older NumPy whose stubs type some things differently (a structured `np.dtype` comes out as float64). Locally `make check` sees only one version; check another with `UV_PROJECT_ENVIRONMENT=<tmp dir> uv run --python 3.10 ty check --python <tmp dir> src tests`.
 - New `Field` operations go in `FIELDS` in `tests/test_fields.py`, new deformations in `test_deformed_is_still_exact` in `tests/test_exact.py`. Both lists check against brute force.
 - After changing `core/stl.h`, also run `uv run python tools/thingi10k.py 100`. It downloads real, often broken files one at a time and checks `load()` on them. Not part of `make test`, because it needs the network. Add `--wrap` to also load the refused ones with a skin and check that against their raw triangles; open files are rare there (1 in about 400).
