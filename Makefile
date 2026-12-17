@@ -32,6 +32,10 @@ web: ## Start the web app with live reload
 web-build: ## Rebuild web/viewer.html
 	@cd web && npm run build
 
+.PHONY: screenshots
+screenshots: ## Retake the README screenshots from the hosted app (or URL=http://localhost:5173)
+	@cd web && node scripts/screenshots.mjs $(URL)
+
 .PHONY: web-test
 web-test: ## Type check and test the web app, including shader against Python
 	@cd web && npm run check && npm test && npm run test:e2e
