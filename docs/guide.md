@@ -1,0 +1,109 @@
+# Guide
+
+Units are mm, z is up, distances are negative inside.
+
+## Install and first steps
+
+```bash
+uv sync          # needs a C++ compiler; on macOS: xcode-select --install
+```
+
+```python
+import numpy as np
+from benchysdf import benchy
+
+b = benchy()  # or benchy(text=False), benchy(filled=True), or both
+b(points)  # exact signed distance in mm, negative inside
+b.gradient(points)
+b.closest(points)
+
+b.stretch(z=1.5).twist(1.2).save("twister.3mf")
+b.lattice(cell=8, wall=1, skin=1).cut("y", 0).save("gyroid.stl", voxel=0.2)
+b.wave("x", "z", amplitude=4, wavelength=35).save("rough_sea.3mf")
+b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)]).save("turning.3mf")  # curve the boat along a path
+b.sweep([(0, 0, 0), (20, 10, 0), (40, 0, 15)]).save("trail.3mf")  # everything it passes through
+b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your own
+```
+
+| Kind | Operations | Distance afterwards |
+|---|---|---|
+| Place | translate, rotate, scale, mirror, on_bed, affine, repeat | same as before |
+| Deform | stretch, twist, bend, bend_linear, bend_radial, taper, wave, follow, deform | exact |
+| Offset | inflate, shell, hollow, lattice, ripple, displace, round_edges, fill_creases | surface right, distance a safe lower bound |
+| Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
+| Cut and fold | cut, elongate, symmetrize | same |
+
+## Weight and balance
+
+```python
+m = benchy().mass()  # density in g/cm³, PLA (1.24) if left out
+print(m)             # 15.546 cm³, 19.28 g, centre of mass at (1.38, -0.00, 13.52) mm
+m.inertia            # 3 x 3 about the centre of mass, g mm²; also m.principal and m.axes
+```
+
+This is the solid filled throughout; a print with infill weighs less. Meshes and shapes give exact numbers, combined shapes are meshed at `voxel` first (about 0.1% low at 0.25 mm on curved parts).
+
+## Shapes to combine
+
+`box`, `sphere`, `cylinder`, `capsule`, `cone`, `prism` and `torus` are exact and take every operation the boat does. Start from one, or put it, with its own operations, inside another shape:
+
+```python
+from benchysdf import benchy, box, cylinder, prism
+
+benchy().subtract(cylinder(6, 60, center=(1, 0, 24)).bend(50), smooth=2).save("hole.3mf")
+box((72, 24, 58), rounding=3, center=(1, 12, 24)).subtract(benchy().inflate(0.2)).save("imprint.3mf")
+nut = prism(6, 5.5 / 2, 2.4)  # an M3 nut: 5.5 mm across the flats
+benchy() - nut.translate(z=1.2)
+```
+
+Sizes are in mm and come first, then `axis` and `center`. Twisting, stretching or saving a shape keeps its edges sharp. Once shapes are combined, the result is meshed at `voxel` when it is saved or deformed.
+
+In the viewer these are **Add a shape**, **Subtract a shape** and **Keep the overlap**. The second shape can be any of these, or the boat or your STL again. One STL can be open at a time.
+
+## Models
+
+| Option | What it does |
+|---|---|
+| `text=False` | Removes the "#3DBenchy" plate on the stern, the print under the hull and the tiny print in the cabin |
+| `filled=True` | Makes it solid: cabin, cargo box, chimney, rod holder, hawseholes and stern bore are filled |
+
+They combine, and `benchy_baked()` takes the same options. Both are edits of the CAD solid, so the result is as exact as the original.
+
+## Your own STL
+
+```python
+from benchysdf import load
+
+load("part.stl").twist(1.5).save("twisted.3mf")
+```
+
+In the viewer, press **Open STL** or drop a file on the page. It is measured on your device and not uploaded. Both read the file with the same code: small holes are closed, triangles and whole parts that face the wrong way are turned, and an open surface is refused. Numbers count as mm.
+
+Parts may overlap, but then distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()` fuses them.
+
+A file whose holes are too large to close, or that is only a surface, can still be used if you allow its walls to get a little thicker:
+
+```python
+load("terrain.stl", wrap=0.2)  # a 0.2 mm skin around every triangle, of which the outside is kept
+```
+
+Walls get 0.2 mm thicker on each side, gaps narrower than 0.4 mm close, and detail of that size rounds off. An open surface becomes a plate or a shell 0.4 mm thick. A smaller skin takes longer: about 5 seconds for 0.2 mm on a Benchy-sized part, 30 for 0.1 mm. In the viewer, a file that is refused as an open surface offers **Close it with a thin skin**, which picks a skin from the size of the part and prints it in the code.
+
+## How it works
+
+Warping the input of an SDF gives wrong distances, so deformations here move the surface and rebuild the field.
+After any of the others, `.redistance(voxel)` gives a true SDF again; sharp edges are rounded at about the voxel size.
+
+Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=2).inflate(1)` adds an even one.
+
+## Printing
+
+`save()` writes `.3mf` or `.stl`, closed, in mm, centred on the bed. Prefer 3MF: it records the unit, so a slicer cannot guess the scale wrong. `voxel` sets the detail for shapes that have to be meshed; keep it below half of your thinnest wall. `hollow()` leaves a sealed cavity, so cut a drain hole for resin.
+
+## Speed
+
+`benchy()` is exact. `benchy_baked()`, or `.bake()` on any field, is about 200 times faster and approximate: on average 0.001 mm off at the surface and 0.02 mm nearby. `uv run python tools/bench.py` measures your machine.
+
+## In the app
+
+Open [benchy-sdf.pedramezani.workers.dev](https://benchy-sdf.pedramezani.workers.dev/). Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out.

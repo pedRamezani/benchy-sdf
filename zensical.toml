@@ -1,8 +1,11 @@
 [project]
 site_name = "benchysdf"
 site_description = "Exact, transformable signed distance field of 3DBenchy"
+site_url = "https://pedramezani.github.io/benchy-sdf/"
+repo_url = "https://github.com/pedRamezani/benchy-sdf"
 nav = [
   { "Home" = "index.md" },
+  { "Guide" = "guide.md" },
   { "Reference" = "reference.md" },
 ]
 
