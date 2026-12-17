@@ -7,6 +7,9 @@
 ## Fields
 
 ::: benchysdf.SDF
+    options:
+      inherited_members: true
+      members_order: source
 ::: benchysdf.MeshSDF
 ::: benchysdf.Field
 ::: benchysdf.BakedSDF

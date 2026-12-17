@@ -29,7 +29,7 @@ web: ## Start the web app with live reload
 	@cd web && npm run dev
 
 .PHONY: web-build
-web-build: ## Rebuild viewer.html
+web-build: ## Rebuild web/viewer.html
 	@cd web && npm run build
 
 .PHONY: web-test
@@ -60,11 +60,11 @@ clean-build: ## Clean build artifacts
 
 .PHONY: docs-test
 docs-test: ## Test if documentation can be built without warnings or errors
-	@uv run mkdocs build -s
+	@uv run zensical build -s
 
 .PHONY: docs
 docs: ## Build and serve the documentation
-	@uv run mkdocs serve
+	@uv run zensical serve
 
 .PHONY: help
 help:

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { bake } from '../src/lib/open';
 import { create, MODEL, params, python, resize, unitFor } from '../src/lib/ops';
@@ -13,7 +13,8 @@ const core = new WebAssembly.Module(read('../src/lib/core.wasm'));
 
 test('core.wasm was compiled from the current C++ (if not: make wasm)', () => {
   const hash = createHash('sha256');
-  for (const name of ['_core.cpp', '_stl.h']) hash.update(read(`../../src/benchysdf/${name}`));
+  const parts = readdirSync(new URL('../../src/benchysdf/core/', import.meta.url)).filter((n) => n.endsWith('.h')).sort();
+  for (const name of ['_core.cpp', ...parts.map((n) => `core/${n}`)]) hash.update(read(`../../src/benchysdf/${name}`));
   expect(read('../src/lib/core.sha256').toString().trim()).toBe(hash.digest('hex'));
 });
 

@@ -1,6 +1,6 @@
 """Derives the model variants from the CAD solid. Needs the `cad` dependency group.
 
-Face numbers are positions in 3dbenchycad.step, found by inspecting it; they mean nothing in another file.
+Face numbers are positions in models/3dbenchycad.step, found by inspecting it; they mean nothing in another file.
 """
 
 import numpy as np

@@ -6,8 +6,7 @@
   import Select from './components/Select.svelte';
   import Viewport from './components/Viewport.svelte';
   import { type FieldData, load } from './lib/data';
-  import type { Stats } from './lib/mesher';
-  import MeshWorker from './lib/mesher.worker?worker&inline';
+  import { meshed, summary } from './lib/export';
   import { opened, places } from './lib/handles';
   import { open, type Opened } from './lib/open';
   import Icon from './components/Icon.svelte';
@@ -33,7 +32,6 @@
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
   let history = $state.raw<string[]>([]);
-  let detail = $state(0.3);
   let busy = $state(0);
   let note = $state('');
   let copied = $state('');
@@ -64,6 +62,9 @@
   const HEAD = 72, TOP = 72;
   let width = $state(innerWidth), height = $state(innerHeight);
   const phone = $derived(width <= 960 && height > width);
+  // Finer detail takes longer and more memory: phones start one step coarser.
+  let picked = $state<number>();
+  const detail = $derived(picked ?? (phone ? 0.2 : 0.1));
   const stops = $derived([HEAD, Math.round(height * 0.5), height - TOP]);
   let stop = $state(0);
   const shown = new Tween(HEAD, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, easing: cubicOut });
@@ -215,17 +216,10 @@
     if (!renderer || busy) return;
     busy = 0.01; note = '';
     try {
-      const grid = (renderer.use(model), await renderer.grid($state.snapshot(pipe) as Pipe, detail * unit, (t) => (busy = t * 0.6)));
-      busy = 0.7;
-      const { file, stats } = await new Promise<{ file: ArrayBuffer; stats: Stats }>((ok, no) => {
-        const w = new MeshWorker();
-        w.onmessage = (e) => { ok(e.data); w.terminate(); };
-        w.onerror = (e) => { no(new Error(e.message)); w.terminate(); };
-        w.postMessage(grid, [grid.values.buffer]);
-      });
+      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe) as Pipe, detail * unit, (t) => (busy = Math.max(0.01, t)));
       if (!stats.triangles) throw new Error('nothing is left of the shape');
       await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
-      note = `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${stats.triangles.toLocaleString('en')} triangles`;
+      note = summary(stats);
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : e}`; }
     busy = 0;
   }
@@ -237,7 +231,7 @@
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
 {/snippet}
 {#snippet details()}
-  <Select label="Detail" value={detail} options={[0.5, 0.3, 0.2].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (detail = mm)} />
+  <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (picked = mm)} />
 {/snippet}
 
 <div class="shell" class:phone style:--tall="{height}px" style:--shown="min({shown.current}px, 100dvh)" style:--full="{stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">

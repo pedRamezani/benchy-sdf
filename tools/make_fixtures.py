@@ -3,7 +3,7 @@
 uv run python tools/make_fixtures.py
 
 web/tests/ops.test.ts checks that the app prints exactly this code for each stack, and
-web/tests/app.e2e.ts checks that the app's shader agrees with these points.
+web/tests/parity.e2e.ts checks that the app's shader agrees with these points.
 """
 
 import json

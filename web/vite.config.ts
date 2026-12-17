@@ -4,7 +4,7 @@ import type { Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { defineConfig } from 'vitest/config';
 
-/** Embeds the distance field and writes ../viewer.html, which opens by double click without a server. */
+/** Embeds the distance field and writes web/viewer.html, which opens by double click without a server. */
 function standalone(): Plugin {
   return {
     name: 'standalone',
@@ -16,7 +16,7 @@ function standalone(): Plugin {
         return html.replace('</body>', () => `<script type="text/plain" id="field-data">${data}</script></body>`);
       }
     },
-    closeBundle: () => copyFileSync('dist/index.html', '../viewer.html')
+    closeBundle: () => copyFileSync('dist/index.html', 'viewer.html')
   };
 }
 

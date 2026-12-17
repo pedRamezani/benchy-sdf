@@ -6,7 +6,7 @@ export interface FieldData {
   dim: Vec3; B: number; origin: Vec3; size: number; count: number;
   /** Distances as half floats, ready for the GPU. */
   bricks: Uint16Array;
-  /** What 1 mm on the boat corresponds to on this model, see unitFor() in ops.ts. */
+  /** What 1 mm on the boat corresponds to on this model, see unitFor() in ops/util.ts. */
   unit: number;
   variants: Record<Model, Variant>;
 }

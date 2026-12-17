@@ -1,0 +1,41 @@
+import { FINE, type Stats } from './mesher';
+import type { Ask } from './mesher/worker';
+import MeshWorker from './mesher/worker?worker&inline';
+import type { Model, Pipe } from './ops';
+import type { Renderer } from './renderer';
+
+/** g/cm³, the density SDF.mass() assumes. */
+const PLA = 1.24;
+
+/**
+ * The shape as a binary STL, with `voxel` mm detail. A coarse grid finds where the surface is, finer blocks there find
+ * its crossings, and the field's slope at each crossing makes sharp edges come out sharp. Last the worker merges
+ * triangles where that changes the surface by less than a tenth of the detail, which flat and gently curved parts
+ * allow most. `progress` goes from 0 to 1.
+ */
+export async function meshed(renderer: Renderer, model: Model, shape: Pipe, voxel: number, progress: (t: number) => void): Promise<{ file: ArrayBuffer; stats: Stats }> {
+  const w = new MeshWorker();
+  const ask = <T,>(message: Ask, transfer: Transferable[]) => new Promise<T>((ok, no) => {
+    w.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data));
+    w.onerror = (e) => no(new Error(e.message));
+    w.postMessage(message, transfer);
+  });
+  try {
+    renderer.use(model);
+    const coarse = await renderer.grid(shape, voxel * FINE, (t) => progress(t * 0.1));
+    const { origins } = await ask<{ origins: Float32Array }>({ coarse }, [coarse.values.buffer]);
+    renderer.use(model);
+    const values = await renderer.blocks(shape, origins, voxel, (t) => progress(0.1 + t * 0.4));
+    const { points } = await ask<{ points: Float32Array }>({ values }, [values.buffer]);
+    renderer.use(model);
+    const probes = await renderer.probe(shape, points, voxel * 0.02, (t) => progress(0.55 + t * 0.3));
+    progress(0.9);
+    return await ask({ probes, tolerance: voxel * 0.1 }, [probes.buffer]);
+  } finally { w.terminate(); }
+}
+
+/** What the app says after an export: size, volume, weight in PLA, centre of mass and triangles. */
+export function summary(stats: Stats): string {
+  const center = stats.center.map((x) => (x + 0).toFixed(1).replace(/^-0\.0$/, '0.0')).join(', ');
+  return `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${((stats.volume * PLA) / 1000).toFixed(1)} g in PLA, centre of mass at (${center}) mm, ${stats.triangles.toLocaleString('en')} triangles`;
+}

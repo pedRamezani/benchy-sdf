@@ -1,6 +1,6 @@
 """STEP -> watertight mesh -> baked bricks -> the web app's data file.
 
-uv run --group cad python tools/build_data.py 3dbenchycad.step [--tol 0.005] [--voxel 0.125]
+uv run --group cad python tools/build_data.py models/3dbenchycad.step [--tol 0.005] [--voxel 0.125]
 uv run python tools/build_data.py            # re-bake from the existing mesh
 """
 

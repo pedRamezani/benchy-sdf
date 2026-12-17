@@ -251,23 +251,57 @@ export class Renderer {
 
   /** Field values at arbitrary points (x, y, z triples). */
   sample(pipe: Pipe, xyz: ArrayLike<number>): Float32Array {
-    const gl = this.gl, shape = plan(this.bounds, pipe), n = xyz.length / 3, w = Math.min(n, 1024), h = Math.ceil(n / w);
-    const { p, done } = this.target(shape, w, h), src = new Float32Array(w * h * 4), out = new Float32Array(w * h * 4);
+    const out = this.values(plan(this.bounds, pipe), xyz, 0);
+    return Float32Array.from({ length: xyz.length / 3 }, (_, i) => out[i * 4]);
+  }
+
+  /** Value and gradient at many points, four numbers each, in batches that keep the page responsive. */
+  async probe(pipe: Pipe, xyz: Float32Array, slope: number, progress: (t: number) => void): Promise<Float32Array> {
+    const shape = plan(this.bounds, pipe), n = xyz.length / 3, out = new Float32Array(n * 4), batch = 1 << 18;
+    for (let i = 0; i < n; i += batch) {
+      const m = Math.min(batch, n - i);
+      out.set(this.values(shape, xyz.subarray(i * 3, (i + m) * 3), slope).subarray(0, m * 4), i * 4);
+      progress((i + m) / n);
+      await new Promise((r) => setTimeout(r));
+    }
+    return out;
+  }
+
+  /**
+   * The field on blocks of FINE³ points `step` apart, given their first corners: FINE³ values per block, x fastest.
+   * Only the corners go to the GPU, which works out the rest.
+   */
+  async blocks(pipe: Pipe, origins: Float32Array, step: number, progress: (t: number) => void): Promise<Float32Array> {
+    const shape = plan(this.bounds, pipe), n = origins.length / 3, out = new Float32Array(n * 64), batch = 4096;
+    for (let i = 0; i < n; i += batch) {
+      const m = Math.min(batch, n - i), got = this.values(shape, origins.subarray(i * 3, (i + m) * 3), 0, step);
+      for (let k = 0; k < m * 64; k++) out[i * 64 + k] = got[k * 4];
+      progress((i + m) / n);
+      await new Promise((r) => setTimeout(r));
+    }
+    return out;
+  }
+
+  private values(shape: Plan, xyz: ArrayLike<number>, slope: number, block = 0): Float32Array {
+    const gl = this.gl, n = xyz.length / 3, tw = Math.min(n, 1024), th = Math.ceil(n / tw);
+    // In blocks, every point given stands for 64 in the result.
+    const w = block ? Math.min(n * 64, 1024) : tw, h = block ? Math.ceil((n * 64) / w) : th;
+    const { p, done } = this.target(shape, w, h), src = new Float32Array(tw * th * 4), out = new Float32Array(w * h * 4);
     for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) src[i * 4 + a] = xyz[i * 3 + a];
     const tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, src);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, tw, th, 0, gl.RGBA, gl.FLOAT, src);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.useProgram(p.id);
     gl.viewport(0, 0, w, h);
-    gl.uniform1i(p.at.points, 3); gl.uniform1i(p.at.grid, 0); this.feed(p.at, shape);
+    gl.uniform1i(p.at.points, 3); gl.uniform1i(p.at.grid, 0); gl.uniform1f(p.at.slope, slope); gl.uniform1f(p.at.block, block); this.feed(p.at, shape);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out);
     gl.deleteTexture(tex);
     done();
-    return Float32Array.from({ length: n }, (_, i) => out[i * 4]);
+    return out;
   }
 
   /** Field values on a regular grid that encloses the shape, x fastest. */
@@ -281,7 +315,7 @@ export class Renderer {
       // Set up again for every batch: the view may have drawn in between.
       const { p, done } = this.target(shape, nx, ny);
       gl.useProgram(p.id);
-      gl.uniform1i(p.at.grid, 1); gl.uniform1i(p.at.points, 3); gl.uniform1f(p.at.step_, voxel); this.feed(p.at, shape);
+      gl.uniform1i(p.at.grid, 1); gl.uniform1i(p.at.points, 3); gl.uniform1f(p.at.step_, voxel); gl.uniform1f(p.at.slope, 0); gl.uniform1f(p.at.block, 0); this.feed(p.at, shape);
       for (let k = z; k < Math.min(nz, z + 16); k++) {
         gl.viewport(0, 0, nx, ny);
         gl.uniform3f(p.at.start, start[0], start[1], start[2] + k * voxel);

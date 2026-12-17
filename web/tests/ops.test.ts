@@ -1,7 +1,4 @@
 import { expect, test } from 'vitest';
-import { mesh, stl } from '../src/lib/mesher';
-import { half, spline } from '../src/lib/data';
-import { fromHalf } from '../src/lib/solid';
 import { tokens } from '../src/lib/code';
 import { places, put, settle, stance, turned, where } from '../src/lib/handles';
 import { count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES } from '../src/lib/ops';
@@ -161,38 +158,6 @@ test('moving a slider never changes the shader, except to or from a hard seam', 
   expect(twisted(0, 1)).not.toBe(twisted(5, 1));
 });
 
-function sample(f: (x: number, y: number, z: number) => number, n: number, voxel: number) {
-  const values = new Float32Array(n ** 3), start = (-n * voxel) / 2 + 0.013;
-  for (let z = 0, i = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) values[i++] = f(start + x * voxel, start + y * voxel, start + z * voxel);
-  return { values, dim: [n, n, n] as [number, number, number], start: [start, start, start] as [number, number, number], voxel };
-}
-
-test.each([
-  ['sphere', (x: number, y: number, z: number) => Math.hypot(x, y, z) - 5, (4 / 3) * Math.PI * 125],
-  // Flat faces exactly on grid planes are the classic way to get holes and zero-area triangles.
-  ['box', (x: number, y: number, z: number) => Math.max(Math.abs(x - 0.013), Math.abs(y - 0.013), Math.abs(z - 0.013)) - 4, 512]
-])('meshes a %s into a closed solid', (_, f, volume) => {
-  const m = mesh(sample(f, 60, 0.25)), edges = new Map<string, number>();
-  for (let i = 0; i < m.triangles.length; i += 3) for (let k = 0; k < 3; k++) {
-    const a = m.triangles[i + k], b = m.triangles[i + ((k + 1) % 3)];
-    edges.set(`${a},${b}`, (edges.get(`${a},${b}`) ?? 0) + 1);
-  }
-  for (const [e, n] of edges) { expect(n).toBe(1); expect(edges.get(e.split(',').reverse().join())).toBe(1); }
-  const { file, stats } = stl(m);
-  expect(file.byteLength).toBe(84 + 50 * stats.triangles);
-  expect(Math.abs(stats.volume / volume - 1)).toBeLessThan(0.01);
-});
-
-test('the spline weights give back the samples they were made from', () => {
-  const dim = [3, 9, 6], at = (x: number, y: number, z: number) => (x * 9 + y) * 6 + z, samples = new Uint16Array(3 * 9 * 6);
-  for (let x = 0; x < 3; x++) for (let y = 0; y < 9; y++) for (let z = 0; z < 6; z++) samples[at(x, y, z)] = half(Math.hypot(x, y - 4, z - 2.2) - 2);
-  const c = spline(samples, dim), w = [1 / 6, 2 / 3, 1 / 6];
-  for (let y = 1; y < 8; y++) for (let z = 1; z < 5; z++) {
-    let sum = 0;
-    for (let i = 0; i < 27; i++) { const [a, b, d] = [Math.floor(i / 9), Math.floor(i / 3) % 3, i % 3]; sum += w[a] * w[b] * w[d] * fromHalf(c[at(a, y + b - 1, z + d - 1)]); }
-    expect(sum).toBeCloseTo(fromHalf(samples[at(1, y, z)]), 2);
-  }
-});
 
 test('a file closed with a skin says so in the code', () => {
   expect(python(base, boat(), 'original', 'cup.stl', 0.35)).toContain('\n    load("cup.stl", wrap=0.35)\n)');

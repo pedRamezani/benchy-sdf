@@ -1,9 +1,9 @@
 # Adding or changing an operation
 
-An operation shown in the app exists twice: a method in `src/benchysdf/sdf.py` and an entry in `web/src/lib/ops.ts` (controls, printed Python, GLSL, bounding box). A shared fixture keeps them equal.
+An operation shown in the app exists twice: a method in one of the mixins in `src/benchysdf/ops/` and an entry in `web/src/lib/ops/operations/`, in the file of its group (controls, printed Python, GLSL, bounding box). A shared fixture keeps them equal.
 
 1. Write the Python method and its test ([python.md](python.md)).
-2. Add the entry to `OPS` in `ops.ts`:
+2. Add the entry to the table of its group in `web/src/lib/ops/operations/`; `OPS` joins them in menu order:
    - `glsl` maps the point back through the operation, calls `f`, then multiplies by the smallest factor by which the map can shorten a distance. `shear()` gives that factor for twists and slopes.
    - `map` says where a point of the shape goes, the opposite direction of `glsl`. The bounding box and the dots in the preview follow from it. Leave it out if the operation moves nothing, and add `box` if a tighter box is known.
    - Set `distorts` if the returned values are no longer mm, and `needsDistance` if the operation reads its input as mm.
@@ -15,7 +15,7 @@ An operation shown in the app exists twice: a method in `src/benchysdf/sdf.py` a
 ## Shapes and nesting
 
 - In the app a shape is centred on the origin and is placed by operations. `center=` is a convenience of the Python functions only.
-- A shape is a function in `shapes.py` and an entry in `SHAPES` in `ops.ts`, and needs a fixture like an operation. Its Python needs the formula and its triangles; add it to `SHAPES` in `tests/test_sdf.py`.
+- A shape is a function in `shapes.py` and an entry in `SHAPES` in `web/src/lib/ops/shapes.ts`, and needs a fixture like an operation. Its Python needs the formula and its triangles; add it to `SHAPES` in `tests/test_shapes.py`.
 - An operation with `joins` carries a second pipe in `other`. Its `glsl` gets that shape as `g`, its `box` gets that box. `plan()` walks the whole tree once and hands every operation and source a slot for its numbers; the panel, the code, the shader and the uniforms all read the plan.
 
 Changing what an existing operation does needs steps 1 to 4 too: rerun `make fixtures`, or the shader is tested against the old shape.

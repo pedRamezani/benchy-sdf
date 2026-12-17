@@ -2,10 +2,10 @@
 
 Svelte 5 with runes and Vite, no SvelteKit.
 
-- `ops.ts` defines the operations and shapes, `shader.ts` turns a list of them into GLSL, `renderer.ts` draws and samples on the GPU, `mesher.ts` makes the STL in a worker, `share.ts` keeps the shape in the URL.
+- `ops/` defines the operations (one file per group in `ops/operations/`) and shapes (`ops/shapes.ts`), the pipe they form (`ops/pipe.ts`) and its Python (`ops/python.ts`); import it as `./ops`. `shader.ts` turns a list of them into GLSL, `renderer.ts` draws and samples on the GPU, `export.ts` and `mesher/` make the STL in a worker, `share.ts` keeps the shape in the URL.
 - A shape is a `Pipe`: a source and its operations, some of which hold another `Pipe`. `Program.svelte` prints the frame, `Steps.svelte` draws one pipe and calls itself for nested ones.
-- The shader is recompiled only when its text changes: operations added, removed, reordered or switched, not slider moves. Parameter values go through the `u` uniform array, 8 numbers per operation or source. Curves (`path` in `ops.ts`, built by `path.ts`) go through a small texture.
-- `npm run build` writes `viewer.html` at the repo root with the data embedded, so it opens without a server. `npm run dev` fetches `public/benchy.bin` instead.
+- The shader is recompiled only when its text changes: operations added, removed, reordered or switched, not slider moves. Parameter values go through the `u` uniform array, 8 numbers per operation or source. Curves (`path` in an operation, built by `path.ts`) go through a small texture.
+- `npm run build` writes `web/viewer.html` with the data embedded, so it opens without a server. `npm run dev` fetches `public/benchy.bin` instead.
 - Values from the URL end up in printed Python. `decode()` in `share.ts` must keep clamping numbers and checking choices against `OPS`.
 
 - A file refused as an open surface can be opened again with a skin (`wrap` in `open.ts`): one worker wraps and hands the result to the others as a closed STL. The skin goes into the printed `load()`, so the code makes the same solid.
@@ -20,11 +20,13 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - `touch-action` does nothing on parts of an SVG: set it on the HTML element around them, and test drags with real touch events.
 - Once the view rests, `Viewport.svelte` averages eight pictures, each shifted by part of a pixel, for smooth edges. Anything new stops that after the current picture.
 - `Viewport.svelte` picks the resolution from the time the GPU took for the last picture. Keep that in mind before adding cost to `map()`: phones run this too.
+- The STL export (`meshed()` in `export.ts`, `mesher/` and its `worker.ts`) samples a coarse grid at 4× the Detail to find the surface, then only the blocks near it at the Detail (the GPU fills each block from its corner: `Renderer.blocks`). Dual contouring with the field's gradient at each crossing (`Renderer.probe`) keeps sharp edges sharp; a cell gets one vertex per piece of surface, so the mesh stays manifold. meshoptimizer then merges triangles within a tenth of the Detail; `merge()` in `mesher/merge.ts` locks vertices where that would pinch two sheets and falls back to the unmerged mesh. A fine grid over the whole box does not fit in memory below 0.1 mm, which is why there is no finer option.
+- After an export, the note gives size, volume, weight in PLA (1.24 g/cm³) and centre of mass, measured on the exported mesh by `stl()` in `mesher/stl.ts`. They should match `SDF.mass()`; the e2e test compares them for the boat.
 
 ## Tests
 
 - `npm test` covers logic and needs no browser.
-- `npm run test:e2e` compares the shader with Python and needs a GPU. It uses an installed Chrome or Brave; set `BROWSER_PATH` for another Chromium.
+- `npm run test:e2e` runs the app in a browser, one file per feature (`parity`, `editing`, `handles`, `touch`, `files`; shared setup in `tests/e2e.ts`). `parity.e2e.ts` compares the shader with Python. It needs a GPU. It uses an installed Chrome or Brave; set `BROWSER_PATH` for another Chromium.
 
 ## Design
 

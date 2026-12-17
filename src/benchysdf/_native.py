@@ -1,4 +1,4 @@
-"""Loads the C++ core that hatch_build.py compiles when the package is installed."""
+"""Loads the C++ core that tools/hatch_build.py compiles when the package is installed."""
 
 from __future__ import annotations
 

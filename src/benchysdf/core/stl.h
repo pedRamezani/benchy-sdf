@@ -15,7 +15,7 @@
 namespace stl {
 struct Solid {
   std::vector<double> V; std::vector<int32_t> F; std::string error;
-  int64_t holes = 0, flipped = 0; double area = 0, lo[3] = {}, hi[3] = {}, wrapped = 0;  // wrapped: the skin, see wrap() in _core.cpp
+  int64_t holes = 0, flipped = 0; double area = 0, lo[3] = {}, hi[3] = {}, wrapped = 0;  // wrapped: the skin, see core/wrap.h
 };
 struct Edge { uint64_t key; int32_t tri, dir; };  // dir: +1 from the lower to the higher vertex
 using Edges = std::vector<Edge>;
@@ -251,7 +251,7 @@ inline void finish(Solid& m, bool on_bed) {
   for (int k = 0; k < 3; k++) { m.lo[k] -= by[k]; m.hi[k] -= by[k]; }
 }
 
-// loose: stop after closing holes, unfinished, for wrap() in _core.cpp, which needs no more than triangles in any
+// loose: stop after closing holes, unfinished, for wrap() in core/wrap.h, which needs no more than triangles in any
 // direction. Holes too large to close stay open then.
 inline Solid read(const uint8_t* data, int64_t size, bool on_bed, bool loose = false) {
   Solid m; std::vector<float> corners;
