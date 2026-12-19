@@ -1,7 +1,7 @@
 # BenchySDF
 
 [![CI](https://github.com/pedRamezani/benchy-sdf/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/pedRamezani/benchy-sdf/actions/workflows/main.yml)
-[![Docs](https://github.com/pedRamezani/benchy-sdf/actions/workflows/docs.yml/badge.svg?branch=main)](https://pedramezani.github.io/benchy-sdf/)
+[![Docs](https://github.com/pedRamezani/benchy-sdf/actions/workflows/docs.yml/badge.svg?branch=main)](https://docs.benchysdf.fyi/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/pedRamezani/benchy-sdf/blob/main/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/pedRamezani/benchy-sdf/blob/main/LICENSE)
 [![Open the app](https://img.shields.io/badge/app-open-d4f25a)](https://benchysdf.fyi/)
@@ -47,8 +47,8 @@ print(b.mass())  # 15.546 cm³, 19.28 g, centre of mass at (1.38, -0.00, 13.52) 
 
 ## Learn more
 
-- [Guide](https://pedramezani.github.io/benchy-sdf/guide/): every operation, models, STL files, printing, speed
-- [Reference](https://pedramezani.github.io/benchy-sdf/reference/): the Python API
+- [Guide](https://docs.benchysdf.fyi/guide/): every operation, models, STL files, printing, speed
+- [Reference](https://docs.benchysdf.fyi/reference/): the Python API
 - [AGENTS.md](https://github.com/pedRamezani/benchy-sdf/blob/main/AGENTS.md): contributing, or working with a coding agent
 
 ## Credits and license
