@@ -131,14 +131,19 @@
   }
   let layer = $state<HTMLElement>();
 
-  /** Dragging a point of a path. It moves on the screen like the dot of a shape, in the plane that faces the viewer most. */
-  let tug = $state<{ n: number; from: Dot; moving: boolean; go: (x: number, y: number) => void }>();
-  function grabKnob(e: PointerEvent & { currentTarget: Element }, n: number) {
+  /**
+   * Dragging a point of a path. The dot moves in the plane that faces the viewer most, leaving out an axis that
+   * points almost at the viewer, where a few pixels would be many mm. A tapped point gets an arm per axis it can move along.
+   */
+  let tug = $state<{ n: number; k?: number; from: Dot; moving: boolean; go: (x: number, y: number) => void }>();
+  let picked = $state<number>();
+  $effect(() => { void selected; picked = undefined; });
+  function grabKnob(e: PointerEvent & { currentTarget: Element }, n: number, k?: number) {
     if (e.button || held || tug) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    tug = { n, from: [e.clientX, e.clientY], moving: false, go: () => {} };
+    tug = { n, k, from: [e.clientX, e.clientY], moving: false, go: () => {} };
   }
   function pullKnob(e: PointerEvent) {
     if (!tug) return;
@@ -147,29 +152,42 @@
       remember();
       hold();
       tug.moving = true;
-      tug.go = knobMover(tug.n, ...tug.from);
+      tug.go = knobMover(tug.n, tug.k, ...tug.from);
     }
     tug.go(e.clientX, e.clientY);
   }
   function dropKnob() {
-    const moved = tug?.moving;
+    if (!tug) return;
+    const { moving, n, k } = tug;
     tug = undefined;
-    if (moved) release();
+    if (moving) release();
+    else if (k === undefined) picked = picked === n ? undefined : n;
   }
-  function knobMover(n: number, x0: number, y0: number) {
+  /** Where point `n` would be on the screen for other values, tried on a copy so that the shape only changes once they are rounded. */
+  function knobShow(n: number) {
     const { trail, knobs: all } = guide, keys = all[n].keys, op = opAt(pipe, trail), ranges = params(op.id, unit) as NumberParam[];
-    const range = (a: number) => ranges.find((p) => p.key === keys[a])!;
-    // Tries values on a copy, so that the shape only changes once they are rounded to the steps of the controls.
     const still = $state.snapshot(pipe) as Pipe, copy = opAt(still, trail), at = view, size = { ...frame };
     const show = (v: Vec3): Dot => {
       keys.forEach((k, a) => { if (k) copy.values[k] = v[a]; });
       const { x, y } = project(at, size, guides(base, still, copy).knobs[n].at);
       return [x, y];
     };
-    let v = keys.map((k) => (k ? Number(op.values[k]) : 0)) as Vec3;
-    const open = [0, 1, 2].filter((a) => keys[a]), free = open.length < 3 ? open : facing(slopes(show, v, 0.01 * unit)), from = show(v);
+    const v = keys.map((k) => (k ? Number(op.values[k]) : 0)) as Vec3, s = slopes(show, v, 0.01 * unit);
+    return { keys, op, show, v, s, long: Math.max(...s.map((d) => Math.hypot(...d)), 1e-9), range: (a: number) => ranges.find((p) => p.key === keys[a])! };
+  }
+  const knobArms = $derived.by(() => {
+    if (picked === undefined || !guide.knobs[picked]) return [];
+    const { keys, s, long } = knobShow(picked), { x: cx, y: cy } = project(view, frame, guide.knobs[picked].at);
+    return s.map(([x, y], k) => ({ k, x: (x / long) * ARM, y: (y / long) * ARM, length: (Math.hypot(x, y) / long) * ARM, cx, cy }))
+      .filter((a) => keys[a.k] && a.length > SHORTEST);
+  });
+  function knobMover(n: number, k: number | undefined, x0: number, y0: number) {
+    const { keys, op, show, s, long, range } = knobShow(n);
+    let { v } = knobShow(n);
+    const seen = [0, 1, 2].filter((a) => keys[a] && (Math.hypot(...s[a]) / long) * ARM > SHORTEST);
+    const free = k !== undefined ? [k] : seen.length < 3 ? seen : facing(s), from = show(v);
     return (x: number, y: number) => {
-      v = reach(show, v, free, [from[0] + x - x0, from[1] + y - y0], (a, k) => Math.min(range(k).max, Math.max(range(k).min, a)), 0.01 * unit);
+      v = reach(show, v, free, [from[0] + x - x0, from[1] + y - y0], (a, i) => Math.min(range(i).max, Math.max(range(i).min, a)), 0.01 * unit);
       for (const a of free) op.values[keys[a]!] = Number((Math.round(v[a] / range(a).step) * range(a).step).toPrecision(9)) || 0;
     };
   }
@@ -180,6 +198,21 @@
     <svg class="guides" aria-hidden="true">
       {#each faces as d, n (n)}<path class="face" {d} />{/each}
       {#each curves as d, n (n)}<path class="edge" {d} /><path class="line" {d} />{/each}
+    </svg>
+  {/if}
+  {#if picked !== undefined && knobArms.length}
+    <svg aria-hidden="true">
+      {#each knobArms as { k, x, y, length, cx, cy } (k)}
+        <g transform="translate({cx} {cy})">
+          <g class="part" class:on={tug?.k === k} role="presentation" data-knob-arm={AXES[k]} onpointerdown={(e) => grabKnob(e, picked!, k)} onpointermove={pullKnob} onlostpointercapture={dropKnob}>
+            <path class="grip" d="M0 0L{x} {y}" />
+            <path class="edge" d="M0 0L{x} {y}" />
+            <path class="line" d="M0 0L{x} {y}" />
+            <circle class="tip" cx={x} cy={y} r="5" />
+            <text x={x + (x / length) * 15} y={y + (y / length) * 15}>{AXES[k]}</text>
+          </g>
+        </g>
+      {/each}
     </svg>
   {/if}
   {#if on}
@@ -213,7 +246,7 @@
       onclick={(e) => { if (e.detail) return; if (i === active) turn = !turning; else selected = place.item; }} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
   {/each}
   {#each knobs as { n, label, x, y } (n)}
-    <button type="button" class="dot open" data-knob={n} style:translate="{x}px {y}px" aria-label="Move {label}" title="Drag to move {label}" onpointerdown={(e) => grabKnob(e, n)} onpointermove={pullKnob} onlostpointercapture={dropKnob}></button>
+    <button type="button" class="dot open" data-knob={n} style:translate="{x}px {y}px" aria-label="Move {label}" title="Drag to move {label}, click for an arm per axis" onpointerdown={(e) => grabKnob(e, n)} onpointermove={pullKnob} onlostpointercapture={dropKnob}></button>
   {/each}
 </div>
 
