@@ -1,7 +1,7 @@
 /** Operations that move the surface: stretch, twist, bend and the like. */
 import { type Box, type OpDef, type Vec3 } from '../types';
 import { AXES, named, num, pick, rad, smooth, span, stations, tuple } from '../util';
-import { carry, folds, path } from '../../path';
+import { carry, folds, path, pinned } from '../../path';
 
 export const DEFORM: Record<string, OpDef> = {
   stretch: {
@@ -57,14 +57,20 @@ export const DEFORM: Record<string, OpDef> = {
   },
   follow: {
     label: 'Follow a path', group: 'Deform', hint: 'Curve the length along a path, set at three points from back to front',
+    // Each point holds its third of the length (pin=True), so moving one stretches only the parts beside it.
     params: [
       num('y1', 'Side, 1/3', -40, 40, 0.5, 3), num('y2', 'Side, 2/3', -40, 40, 0.5, 10), num('y3', 'Side, end', -40, 40, 0.5, 22),
       num('z1', 'Up, 1/3', -40, 40, 0.5, 0), num('z2', 'Up, 2/3', -40, 40, 0.5, 2), num('z3', 'Up, end', -40, 40, 0.5, 6)
     ],
-    python: (v, b) => `.follow([${stations(v, b).map(tuple).join(', ')}], span=(${span(b, 0).join(', ')}))`,
+    python: (v, b) => `.follow([${stations(v, b).map(tuple).join(', ')}], span=(${span(b, 0).join(', ')}), pin=True)`,
     path: stations,
     warn: (v, b) => folds(path(stations(v, b)), [b.lo[1], b.hi[1]], [b.lo[2], b.hi[2]]) ? 'This bend is tighter than the shape is wide, so it folds into itself on the inside.' : undefined,
-    uniforms: (v, b) => [...span(b, 0), path(stations(v, b)).length],
+    uniforms: (v, b) => {
+      const { length: L, knots: k } = path(stations(v, b)), a = k.map((s) => s / L);
+      // Path per span, in the piece stretched least: distances shrink by at most that.
+      const least = Math.min(...a.slice(1).map((x, i) => x - a[i])) * 3 * L / (span(b, 0)[1] - span(b, 0)[0]);
+      return [...span(b, 0), L, a[1], a[2], least];
+    },
     // A point can belong to several spots on the path, one wherever the line to it is square to the path.
     // Each shows as a sign change between stations, is found by false position, and counts.
     glsl: (f, u, row) => `vec3 X, T, U; const float N = 24.; float L = ${u(2)}, w = ${u(1)} - ${u(0)}, best = 1e9, prev = 0.;
@@ -84,13 +90,15 @@ export const DEFORM: Record<string, OpDef> = {
         float e = 1. / 64., t0 = max(0., t - e), t1 = min(1., t + e);
         vec3 o = p - X, bend = (normalize(look(${row} * 3 + 1, t1)) - normalize(look(${row} * 3 + 1, t0))) / ((t1 - t0) * L);
         float beyond = first || last ? dot(o, T) : 0., tight = first || last ? 1. : abs(1. - dot(bend, o));
-        float d = ${f}(vec3(${u(0)} + (t * L + beyond) / L * w, dot(o, cross(U, T)), dot(o, U)));
-        best = min(best, d * clamp(L / w * tight, .05, 1.));
+        float a1 = ${u(3)}, a2 = ${u(4)}, part = t < a1 ? t / a1 : t < a2 ? 1. + (t - a1) / (a2 - a1) : 2. + (t - a2) / (1. - a2);
+        part += beyond / L / (first ? a1 : 1. - a2);
+        float d = ${f}(vec3(${u(0)} + part / 3. * w, dot(o, cross(U, T)), dot(o, U)));
+        best = min(best, d * clamp(${u(5)} * tight, .05, 1.));
       }
       return best;`,
     map: (v, b) => {
       const [lo, hi] = span(b, 0), c = path(stations(v, b));
-      return ([x, y, z]) => carry(c, ((x - lo) / (hi - lo)) * c.length, y, z);
+      return ([x, y, z]) => carry(c, pinned(c, (x - lo) / (hi - lo)), y, z);
     },
     distorts: true
   },

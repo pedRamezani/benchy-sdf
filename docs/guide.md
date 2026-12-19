@@ -20,7 +20,7 @@ b.closest(points)
 b.stretch(z=1.5).twist(1.2).save("twister.3mf")
 b.lattice(cell=8, wall=1, skin=1).cut("y", 0).save("gyroid.stl", voxel=0.2)
 b.wave("x", "z", amplitude=4, wavelength=35).save("rough_sea.3mf")
-b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)]).save("turning.3mf")  # curve the boat along a path
+b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)], pin=True).save("turning.3mf")  # curve the boat along a path, each point keeping its part
 b.sweep([(0, 0, 0), (20, 10, 0), (40, 0, 15)]).save("trail.3mf")  # everything it passes through
 b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your own
 ```

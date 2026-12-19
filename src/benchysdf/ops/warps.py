@@ -112,19 +112,28 @@ class Warps:
         edge = np.sqrt(8 * 0.005 / max(abs(amplitude) * k * k, 1e-9))
         return self.deform(f, float(np.clip(edge, 0.2, 1.0)))
 
-    def follow(self: SDF, path, span=None, max_edge=1.0) -> sdf.MeshSDF:
+    def follow(self: SDF, path, span=None, pin=False, max_edge=1.0) -> sdf.MeshSDF:
         """Curve the shape itself so that its length (x) runs along a path.
 
         path: points the curve runs through, or a Path. `span` (default: the whole length) is the
         stretch of x that covers the path from start to end. The line y = z = 0 lands on the path,
         so a path along the x axis changes nothing. Beyond the ends it continues straight.
         Bends tighter than the shape is wide (see Path.radius) fold it into itself.
+        pin: give each point of the path its own part of the shape, spreading the points evenly over
+        the span, so that moving one point stretches only the parts beside it. Without it the
+        whole length stretches evenly along the path.
         """
         m, c = self.to_mesh(), path if isinstance(path, Curve) else Curve(path)
         lo, hi = m.bounds[:, 0] if span is None else span
+        k = c.knots if pin else np.array([0, c.length])
+        steps = np.linspace(0, 1, len(k))
 
         def f(p):
-            s = (p[:, 0] - lo) / (hi - lo) * c.length
+            # How far along the path each point goes, straight on beyond the ends at the pace of the end pieces.
+            u = (p[:, 0] - lo) / (hi - lo)
+            s = np.interp(u, steps, k)
+            s = np.where(u < 0, u * (k[1] - k[0]) / steps[1], s)
+            s = np.where(u > 1, k[-1] + (u - 1) * (k[-1] - k[-2]) / (1 - steps[-2]), s)
             t = np.clip(s, 0, c.length)
             q = c.at(t) + (s - t)[:, None] * c.at(t, "tangent")
             return q + p[:, 1:2] * c.at(t, "side") + p[:, 2:3] * c.at(t, "up")
