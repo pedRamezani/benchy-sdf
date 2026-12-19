@@ -8,6 +8,7 @@ export const CUT: Record<string, OpDef> = {
     label: 'Cut', group: 'Cut and fold', hint: 'Slice flat and keep one side',
     params: [pick('axis', 'Across', AXES, 'z'), num('at', 'Position', -60, 90, 0.1, 10), pick('keep', 'Keep', ['above', 'below'])],
     python: (v) => `.cut("${v.axis}", ${v.at}, keep="${v.keep}")`,
+    removes: true,
     uniforms: (v) => [AXES.indexOf(v.axis), v.at, v.keep === 'above' ? 1 : -1],
     glsl: (f, u) => `return max(${f}(p), ${u(2)} * (${u(1)} - p[int(${u(0)})]));`,
     box: (b, v) => {
@@ -62,6 +63,7 @@ export const CUT: Record<string, OpDef> = {
     label: 'Mirror half', group: 'Cut and fold', hint: 'Keep one half and reflect it onto the other',
     params: [pick('axis', 'Across', AXES, 'x'), num('at', 'Position', -60, 90, 0.1, 0), pick('keep', 'Keep', ['above', 'below'])],
     python: (v) => `.symmetrize("${v.axis}", ${v.at}, keep="${v.keep}")`,
+    removes: true,
     uniforms: (v) => [AXES.indexOf(v.axis), v.at, v.keep === 'above' ? 1 : -1],
     glsl: (f, u) => `int a = int(${u(0)}); p[a] = ${u(1)} + ${u(2)} * abs(p[a] - ${u(1)}); return ${f}(p);`,
     box: (b, v) => {

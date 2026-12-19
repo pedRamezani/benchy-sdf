@@ -37,6 +37,8 @@ export interface OpDef {
   joins?: { id: string; at: (b: Box) => Vec3 };
   /** Returns values smaller than the true distance. */
   distorts?: boolean;
+  /** Throws part of the shape away. While its line is open, the preview shows that part see-through. */
+  removes?: boolean;
 }
 export interface ShapeDef {
   label: string;

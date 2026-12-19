@@ -3,7 +3,7 @@
   import { cubicOut } from 'svelte/easing';
   import { Tween } from 'svelte/motion';
   import { type Camera, middle } from '../lib/camera';
-  import { type Box, type Model, type Op, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
+  import { type Box, type Model, type Op, OPS, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
   import type { Renderer, Slice } from '../lib/renderer';
   import Handles from './Handles.svelte';
 
@@ -35,6 +35,8 @@
   const within = (ms: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.sqrt(ms / cost)));
   // Jagged edges are smoothed once the view rests, one picture at a time, so that a touch never waits for more than one.
   const PASSES = 8;
+  // An open line that throws part of the shape away shows that part see-through.
+  const ghost = $derived(selected && 'on' in selected && selected.on && OPS[selected.id].removes ? selected : undefined);
   async function run() {
     if (running) return;
     running = true;
@@ -44,13 +46,13 @@
         wanted = undefined;
         await new Promise(requestAnimationFrame);
         renderer.use(model);
-        const extra = renderer.draw(pipe, cam, slice, q, covered, aim.current, 0, drafting), ms = await renderer.finished();
+        const extra = renderer.draw(pipe, cam, slice, q, covered, aim.current, 0, drafting, ghost), ms = await renderer.finished();
         const final = !wanted && !drafting;
         if (!extra) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
         for (let pass = 1; final && pass < PASSES && !wanted && renderer; pass++) {
           await new Promise(requestAnimationFrame);
           if (wanted || !renderer) break;
-          renderer.draw(pipe, cam, slice, q, covered, aim.current, pass);
+          renderer.draw(pipe, cam, slice, q, covered, aim.current, pass, false, ghost);
           await renderer.finished();
         }
       }
@@ -67,6 +69,7 @@
     if (!renderer) return;
     void subject;
     void JSON.stringify([model, pipe, cam, slice, covered, aim.current]);
+    void ghost;
     redraw();
   });
   onMount(() => {

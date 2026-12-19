@@ -194,3 +194,14 @@ test('an open path shows where it runs, with a point that can be dragged for eac
   expect(f.knobs[2].at).toEqual(end.map((x) => expect.closeTo(x, 4)));
   expect(opAt(boat(follow), f.trail)).toBe(follow);
 });
+
+test('an open operation that throws part away adds the shape without it to the shader, and only then', () => {
+  const cut = create('cut', {}), twist = create('twist', {}), pipe = boat(cut, twist), p = plan(base, pipe);
+  const { source } = field(p, cut);
+  expect(source).toContain('#define GHOST');
+  // The ghost skips the cut and keeps the twist after it.
+  expect(source).toMatch(new RegExp(`float kf${p.stages[0].slot}\\(vec3 p\\) \\{ return f0\\(p\\); \\}`));
+  expect(source).toContain(`float ghost(vec3 p) { return kf${p.stages[1].slot}(p); }`);
+  expect(field(p).source).not.toContain('ghost');
+  expect(field(plan(base, boat(twist)), cut).source).not.toContain('ghost');
+});

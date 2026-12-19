@@ -1,5 +1,5 @@
 import { LENS } from './camera';
-import { MAX_SLOTS, measures, OPS, type Plan, SHAPES, type Stage } from './ops';
+import { MAX_SLOTS, measures, type Op, OPS, type Plan, SHAPES, type Stage } from './ops';
 import { NODES, path } from './path';
 
 /** Deformed shapes whose distances are measured, at most. Further ones are used as they are. */
@@ -99,8 +99,11 @@ float ${name}(vec3 p) {
 /** A part of a shape whose distances have to be measured before the rest can be drawn. */
 export interface Grid { /** Ends in `float map(vec3 p)`. */ source: string; part: Plan; /** Width of the seam that needs them. */ seam: number }
 
-/** GLSL for a pipe and everything nested in it, ending in `float map(vec3 p)`, and the grids it reads. Equal text means nothing to recompile. */
-export function field(p: Plan): { source: string; grids: Grid[] } {
+/**
+ * GLSL for a pipe and everything nested in it, ending in `float map(vec3 p)`, and the grids it reads. Equal text means nothing to recompile.
+ * With `skip`, also `float ghost(vec3 p)`: the same shape without that operation, which the preview shows see-through where it has more.
+ */
+export function field(p: Plan, skip?: Op): { source: string; grids: Grid[] } {
   let src = HEAD(all(p).some((s) => measures(s.op)));
   const grids: Grid[] = [], end = (f: string) => `${src}float map(vec3 p) { return ${f}(p); }\n`;
   const u = (slot: number) => (i: number) => `u[${slot * 2 + (i >> 2)}].${'xyzw'[i & 3]}`;
@@ -111,22 +114,25 @@ export function field(p: Plan): { source: string; grids: Grid[] } {
     src += measured(name, grids.length - 1, f);
     return name;
   };
-  // Functions come before the ones that call them, so a nested pipe is written out first.
-  const pipe = (p: Plan): string => {
+  // Functions come before the ones that call them, so a nested pipe is written out first. The ghost's names start
+  // with k; it reads no measured grids, as those belong to the shape with every operation.
+  const pipe = (p: Plan, k = ''): string => {
     let f = 'f0';
-    if (p.source.id !== 'model') src += `float ${(f = `s${p.slot}`)}(vec3 p) { ${SHAPES[p.source.id].glsl(u(p.slot))} }\n`;
+    if (p.source.id !== 'model') src += `float ${(f = `${k}s${p.slot}`)}(vec3 p) { ${SHAPES[p.source.id].glsl(u(p.slot))} }\n`;
     for (const [i, { op, slot, before, other, rough }] of p.stages.entries()) {
       if (!op.on) continue;
       const seam = other ? (op.values.smooth as number) : 0;
-      const g = other ? correct(pipe(other), rough[1], other, seam) : '';
-      f = correct(f, rough[0], { ...p, stages: p.stages.slice(0, i), box: before }, seam);
-      src += `float f${slot}(vec3 p) { ${OPS[op.id].glsl(f, u(slot), slot, g)} }\n`;
-      f = `f${slot}`;
+      const g = !other ? '' : k ? pipe(other, k) : correct(pipe(other), rough[1], other, seam);
+      if (!k) f = correct(f, rough[0], { ...p, stages: p.stages.slice(0, i), box: before }, seam);
+      src += `float ${k}f${slot}(vec3 p) { ${k && op === skip ? `return ${f}(p);` : OPS[op.id].glsl(f, u(slot), slot, g)} }\n`;
+      f = `${k}f${slot}`;
     }
     return f;
   };
   const last = pipe(p);
-  return { source: end(last), grids };
+  if (!skip || !all(p).some((s) => s.op === skip)) return { source: end(last), grids };
+  const ghost = pipe(p, 'k');
+  return { source: `${end(last)}float ghost(vec3 p) { return ${ghost}(p); }\n#define GHOST\n`, grids };
 }
 
 /** Every operation in use, nested ones too. */
@@ -162,6 +168,7 @@ void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID =
 
 export const VIEW = `
 uniform vec3 eye, center; uniform mat3 cam; uniform vec3 res; uniform float radius, slice, bed; uniform int axis; uniform bool distorted; uniform vec2 shift;
+uniform bool ghosted;
 out vec4 frag;
 
 vec3 grad(vec3 p, float e) {
@@ -204,6 +211,20 @@ void main() {
     vec3 c = mix(vec3(.46, .55, .62), vec3(.86, .91, .93), smoothstep(-.6, .6, (p.z - center.z) / radius)) * (dif * .85 + sky * .28 * ao + .12 * ao) + pow(max(dot(n, normalize(L - rd)), 0.), 40.) * .12;
     col = vec4(pow(c, vec3(.85)), 1);
   }
+#ifdef GHOST
+  // What the open operation throws away: the shape without it, where that is in front of what is kept. Pale lime, brighter at its rim.
+  if (ghosted && seen) {
+    float tg = t0, near = hit ? t : t1; bool found = false;
+    for (int i = 0; i < 200 && tg < near; i++) { float d = ghost(eye + rd * tg); if (d < tg * 2e-5 + 1e-4) { found = true; break; } tg += max(d * .8, tg * 2e-5); }
+    vec3 pg = eye + rd * tg;
+    if (found && tg < near && map(pg) > .05 * unit) {
+      float e = max(.07 * size, tg * .0003); vec2 h = vec2(e, -e);
+      vec3 n = normalize(h.xyy * ghost(pg + h.xyy) + h.yyx * ghost(pg + h.yyx) + h.yxy * ghost(pg + h.yxy) + h.xxx * ghost(pg + h.xxx));
+      float rim = 1. - abs(dot(n, rd));
+      col = mix(col, vec4(.78, .96, .33, 1), .1 + .35 * rim * rim);
+    }
+  }
+#endif
   float tb = -eye.z / (abs(rd.z) < 1e-5 ? 1e-5 : rd.z), lines = grid((eye + rd * tb).xy);
   if (axis < 0 && tb > 0. && (!hit || tb < t - .02 * unit)) col = mix(col, vec4(.62, .74, .82, 1), lines);
   if (axis >= 0 && tp > 0.) {
