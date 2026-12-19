@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { Tween } from 'svelte/motion';
   import { type Camera, middle } from '../lib/camera';
@@ -11,15 +11,21 @@
 
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
   let width = $state(0), height = $state(0);
-  // The middle of the picture stays put while a shape is dragged, or it would run along with it. Afterwards it catches up.
+  // The middle of the picture stays put while a line is open or a shape is dragged, or it would run along with
+  // every change. Once the line is closed it catches up.
   const center = $derived(middle(plan(base, pipe).box));
   const aim = new Tween<Vec3 | undefined>(undefined, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320, easing: cubicOut });
   function hold() { aim.set(aim.current ?? center, { duration: 0 }); }
   async function release() {
+    if (selected) return;
     const to = center;
     await aim.set(to);
     if (aim.target === to) aim.set(undefined, { duration: 0 });
   }
+  $effect(() => {
+    const open = !!selected;
+    untrack(() => (open ? hold() : aim.current && release()));
+  });
   let settle: ReturnType<typeof setTimeout>, pinch = 0;
   const pointers = new Map<number, [number, number]>();
 
