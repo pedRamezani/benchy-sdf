@@ -1,5 +1,6 @@
 import { middle } from './camera';
-import { AXES, type Box, create, type Op, OPS, type Pipe, plan, type Plan, SHAPES, type Source, type Vec3 } from './ops';
+import { path } from './path';
+import { AXES, type Box, create, cutAt, type Op, OPS, route, stations, type Pipe, plan, type Plan, SHAPES, type Source, type Vec3 } from './ops';
 
 /**
  * Something that can be dragged: a whole pipe (`placed`), or a Move operation somewhere in the middle of one.
@@ -62,6 +63,79 @@ export function places(base: Box, pipe: Pipe): Place[] {
   walk(pipe, plan(base, pipe), (q) => q, false);
   return out;
 }
+
+/** How far a cut face reaches past the shape on each side, as a part of the box. */
+const OVERHANG = 0.08;
+/** Points along each edge of a face, so that a later bend shows on its outline. */
+const EDGE = 16;
+
+/** A point of a path that can be dragged: which values hold its x, y and z (none where it cannot move that way). */
+export interface Knob { keys: (string | undefined)[]; label: string; at: Vec3 }
+/** What the open operation shows in the view: planes it cuts along, the path it runs on and the points that set it. */
+export interface Guides { faces: Vec3[][]; curves: Vec3[][]; knobs: Knob[]; /** Where the open operation is: its index in each pipe on the way down. */ trail: number[] }
+
+/** A rectangle square to axis `a` at `at`, a little larger than the box across it. */
+function face(a: number, at: Vec3[number], { lo, hi }: Box, move: Move): Vec3[] {
+  const [j, l] = [(a + 1) % 3, (a + 2) % 3], pad = (n: number) => (hi[n] - lo[n]) * OVERHANG, out: Vec3[] = [];
+  const corners: [number, number][] = [[lo[j] - pad(j), lo[l] - pad(l)], [hi[j] + pad(j), lo[l] - pad(l)], [hi[j] + pad(j), hi[l] + pad(l)], [lo[j] - pad(j), hi[l] + pad(l)]];
+  corners.forEach(([u, w], n) => {
+    const [u2, w2] = corners[(n + 1) % 4];
+    for (let e = 0; e < EDGE; e++) {
+      const t = e / EDGE, q = [0, 0, 0] as Vec3;
+      q[a] = at; q[j] = u + (u2 - u) * t; q[l] = w + (w2 - w) * t;
+      out.push(move(q));
+    }
+  });
+  return out;
+}
+
+/** What the guides of each operation are, in its own space: `before` is the box it gets, `after` the one it makes. */
+const GUIDES: Record<string, (v: any, before: Box, after: Box) => Omit<Guides, 'trail'>> = {
+  // The faces of the two halves, with the gap Elongate fills between them; one pair per axis it lengthens.
+  elongate: (v, before, after) => {
+    const c = cutAt(v, before);
+    return { faces: AXES.flatMap((k, a) => (v[k] ? [c[a] - v[k] / 2, c[a] + v[k] / 2].map((at) => face(a, at, after, (q) => q)) : [])), curves: [], knobs: [] };
+  },
+  cut: (v, before) => ({ faces: [face(AXES.indexOf(v.axis), v.at, before, (q) => q)], curves: [], knobs: [] }),
+  symmetrize: (v, before) => ({ faces: [face(AXES.indexOf(v.axis), v.at, before, (q) => q)], curves: [], knobs: [] }),
+  // Where the middle of the shape travels.
+  sweep: (v, before) => {
+    const m = middle(before), at = (q: Vec3) => q.map((x, i) => x + m[i]) as Vec3;
+    return {
+      faces: [], curves: [path(route(v)).position.map(at)],
+      knobs: [{ keys: ['vx', 'vy', 'vz'], label: 'the point the path passes through', at: at([v.vx, v.vy, v.vz]) }, { keys: ['x', 'y', 'z'], label: 'the end of the path', at: at([v.x, v.y, v.z]) }]
+    };
+  },
+  // The line the length is laid along; the stations keep their place along it.
+  follow: (v, before) => {
+    const s = stations(v, before);
+    return { faces: [], curves: [path(s).position], knobs: ['1/3 of the way', '2/3 of the way', 'the end'].map((label, n) => ({ keys: [undefined, `y${n + 1}`, `z${n + 1}`], label: `the path at ${label}`, at: s[n + 1] })) };
+  }
+};
+
+/** The guides of the open operation, carried through the operations after it into the finished shape. */
+export function guides(base: Box, pipe: Pipe, selected?: Source | Op): Guides {
+  const out: Guides = { faces: [], curves: [], knobs: [], trail: [] };
+  const walk = (pipe: Pipe, p: Plan, after: Move, trail: number[]) => {
+    const maps = p.stages.map(({ op, before }) => (op.on ? OPS[op.id].map?.(op.values, before) : undefined)), rest: Move[] = [];
+    for (let i = maps.length - 1; i >= 0; i--) {
+      const map = maps[i], then = after;
+      rest[i] = then;
+      if (map) after = (q) => then(map(q));
+    }
+    p.stages.forEach((s, i) => {
+      if (s.other) walk(pipe.ops[i].other!, s.other, rest[i], [...trail, i]);
+      const make = GUIDES[s.op.id];
+      if (!s.op.on || s.op !== selected || !make) return;
+      const g = make(s.op.values, s.before, s.after), go = rest[i];
+      Object.assign(out, { faces: g.faces.map((f) => f.map(go)), curves: g.curves.map((c) => c.map(go)), knobs: g.knobs.map((k) => ({ ...k, at: go(k.at) })), trail: [...trail, i] });
+    });
+  };
+  walk(pipe, plan(base, pipe), (q) => q, []);
+  return out;
+}
+/** The operation a trail leads to. */
+export const opAt = (pipe: Pipe, trail: number[]): Op => trail.slice(1).reduce((op, i) => op.other!.ops[i], pipe.ops[trail[0]]);
 
 /** Where something is, and putting it elsewhere. */
 /** Which place the open line belongs to: the first line of a pipe, one of the lines that place it, or a Move elsewhere. */

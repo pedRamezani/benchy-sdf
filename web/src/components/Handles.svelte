@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type Camera, type Frame, look, project } from '../lib/camera';
-  import { facing, opened, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
+  import { facing, guides, opAt, opened, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
   import { AXES, type Box, count, MAX_OPS, type NumberParam, type Op, params, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
 
   /** A dot on every shape that can be moved. The one that is open for editing also gets an arm per axis, or rings to turn it. */
@@ -14,6 +14,12 @@
   // A shape on its own has nothing to be placed against, so it only gets a dot when it is open.
   const shown = $derived(all.map((place, i) => ({ place, i, ...project(view, frame, place.at) })).filter(({ place, i }) => i === active || (place.placed && all.some((p) => p.nested))));
   const on = $derived(shown.find(({ i }) => i === active));
+  // The planes the open operation cuts along and the path it runs on, where they end up after the later operations.
+  const guide = $derived(guides(base, pipe, selected));
+  const outline = (points: Vec3[]) => `M${points.map((q) => { const { x, y } = project(view, frame, q); return `${x.toFixed(1)} ${y.toFixed(1)}`; }).join('L')}`;
+  const faces = $derived(guide.faces.map((f) => `${outline(f)}Z`));
+  const curves = $derived(guide.curves.map(outline));
+  const knobs = $derived(guide.knobs.map(({ label, at }, n) => ({ n, label, ...project(view, frame, at) })));
 
   const turning = $derived(turn && !!on?.place.placed);
   // Opening the line of a rotation asks for rings, that of a Move for arms.
@@ -124,9 +130,58 @@
     release();
   }
   let layer = $state<HTMLElement>();
+
+  /** Dragging a point of a path. It moves on the screen like the dot of a shape, in the plane that faces the viewer most. */
+  let tug = $state<{ n: number; from: Dot; moving: boolean; go: (x: number, y: number) => void }>();
+  function grabKnob(e: PointerEvent & { currentTarget: Element }, n: number) {
+    if (e.button || held || tug) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    tug = { n, from: [e.clientX, e.clientY], moving: false, go: () => {} };
+  }
+  function pullKnob(e: PointerEvent) {
+    if (!tug) return;
+    if (!tug.moving) {
+      if (Math.hypot(e.clientX - tug.from[0], e.clientY - tug.from[1]) < (e.pointerType === 'touch' ? 6 : 3)) return;
+      remember();
+      hold();
+      tug.moving = true;
+      tug.go = knobMover(tug.n, ...tug.from);
+    }
+    tug.go(e.clientX, e.clientY);
+  }
+  function dropKnob() {
+    const moved = tug?.moving;
+    tug = undefined;
+    if (moved) release();
+  }
+  function knobMover(n: number, x0: number, y0: number) {
+    const { trail, knobs: all } = guide, keys = all[n].keys, op = opAt(pipe, trail), ranges = params(op.id, unit) as NumberParam[];
+    const range = (a: number) => ranges.find((p) => p.key === keys[a])!;
+    // Tries values on a copy, so that the shape only changes once they are rounded to the steps of the controls.
+    const still = $state.snapshot(pipe) as Pipe, copy = opAt(still, trail), at = view, size = { ...frame };
+    const show = (v: Vec3): Dot => {
+      keys.forEach((k, a) => { if (k) copy.values[k] = v[a]; });
+      const { x, y } = project(at, size, guides(base, still, copy).knobs[n].at);
+      return [x, y];
+    };
+    let v = keys.map((k) => (k ? Number(op.values[k]) : 0)) as Vec3;
+    const open = [0, 1, 2].filter((a) => keys[a]), free = open.length < 3 ? open : facing(slopes(show, v, 0.01 * unit)), from = show(v);
+    return (x: number, y: number) => {
+      v = reach(show, v, free, [from[0] + x - x0, from[1] + y - y0], (a, k) => Math.min(range(k).max, Math.max(range(k).min, a)), 0.01 * unit);
+      for (const a of free) op.values[keys[a]!] = Number((Math.round(v[a] / range(a).step) * range(a).step).toPrecision(9)) || 0;
+    };
+  }
 </script>
 
-<div class="handles" class:held class:turning bind:this={layer}>
+<div class="handles" class:held={held || tug?.moving} class:turning bind:this={layer}>
+  {#if faces.length || curves.length}
+    <svg class="guides" aria-hidden="true">
+      {#each faces as d, n (n)}<path class="face" {d} />{/each}
+      {#each curves as d, n (n)}<path class="edge" {d} /><path class="line" {d} />{/each}
+    </svg>
+  {/if}
   {#if on}
     <svg aria-hidden="true">
       <g transform="translate({on.x} {on.y})">
@@ -157,6 +212,9 @@
     <button type="button" class="dot" class:open={i === active} style:translate="{x}px {y}px" aria-label="Place {name}" title="Drag to move {name}{i === active && place.placed ? `, click to ${turning ? 'move along an axis' : 'turn it'}` : ''}"
       onclick={(e) => { if (e.detail) return; if (i === active) turn = !turning; else selected = place.item; }} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
   {/each}
+  {#each knobs as { n, label, x, y } (n)}
+    <button type="button" class="dot open" data-knob={n} style:translate="{x}px {y}px" aria-label="Move {label}" title="Drag to move {label}" onpointerdown={(e) => grabKnob(e, n)} onpointermove={pullKnob} onlostpointercapture={dropKnob}></button>
+  {/each}
 </div>
 
 <style>
@@ -164,6 +222,9 @@
   .handles { position: absolute; inset: 0; overflow: clip; pointer-events: none; touch-action: none; }
   svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   path { fill: none; }
+  /* Under the arms and dots, and nothing to grab. */
+  .guides { pointer-events: none; }
+  .face { fill: var(--color-accent); fill-opacity: 0.12; stroke: var(--color-accent); stroke-width: 1.5; stroke-linejoin: round; }
   .part { pointer-events: auto; cursor: grab; }
   .grip { stroke: transparent; stroke-width: 24; stroke-linecap: round; pointer-events: stroke; }
   .grip.ring { stroke-width: 16; }

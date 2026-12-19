@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
-import { places, put, settle, stance, turned, where } from '../src/lib/handles';
+import { guides, opAt, places, put, settle, stance, turned, where } from '../src/lib/handles';
 import { count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES } from '../src/lib/ops';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
@@ -162,4 +162,35 @@ test('moving a slider never changes the shader, except to or from a hard seam', 
 test('a file closed with a skin says so in the code', () => {
   expect(python(base, boat(), 'original', 'cup.stl', 0.35)).toContain('\n    load("cup.stl", wrap=0.35)\n)');
   expect(python(base, boat(), 'original', 'cup.stl')).toContain('\n    load("cup.stl")\n)');
+});
+
+test('an open Elongate shows the faces of both halves, and nothing once closed', () => {
+  const op = create('elongate', { x: 20, cx: -10, z: 8 }), pipe: Pipe = { source: MODEL, ops: [op] };
+  const faces = guides(base, pipe, op).faces, at = (n: number, a: number) => faces[n].map((q) => Math.round(q[a] * 100) / 100);
+  const [cx, , cz] = plan(base, { source: MODEL, ops: [] }).box.lo.map((lo, i) => Math.round(((lo + base.hi[i]) / 2) * 100) / 100);
+  expect(faces).toHaveLength(4);
+  expect(new Set([...at(0, 0), ...at(1, 0)])).toEqual(new Set([cx - 20, cx]));
+  expect(new Set([...at(2, 2), ...at(3, 2)])).toEqual(new Set([cz - 4, cz + 4]));
+  expect(guides(base, pipe).faces).toEqual([]);
+});
+
+test('an open Cut or Mirror half shows its plane', () => {
+  for (const id of ['cut', 'symmetrize']) {
+    const op = create(id, { axis: 'y', at: 4 }), { faces } = guides(base, boat(op), op);
+    expect(faces).toHaveLength(1);
+    expect(new Set(faces[0].map((q) => q[1]))).toEqual(new Set([4]));
+  }
+});
+
+test('an open path shows where it runs, with a point that can be dragged for each set of values', () => {
+  const sweep = create('sweep', {}), g = guides(base, boat(sweep), sweep), mid = base.lo.map((x: number, i: number) => (x + base.hi[i]) / 2);
+  expect(g.curves).toHaveLength(1);
+  expect(g.curves[0][0].map((x, i) => x - mid[i])).toEqual([0, 0, 0].map((x) => expect.closeTo(x, 6)));
+  expect(g.knobs.map((k) => k.keys)).toEqual([['vx', 'vy', 'vz'], ['x', 'y', 'z']]);
+  expect(g.knobs[1].at.map((x, i) => x - mid[i])).toEqual([40, 0, 15].map((x) => expect.closeTo(x, 6)));
+  // The points of Follow sit on its path and only move across the length.
+  const follow = create('follow', {}), f = guides(base, boat(follow), follow), end = f.curves[0].at(-1)!;
+  expect(f.knobs.map((k) => k.keys[0])).toEqual([undefined, undefined, undefined]);
+  expect(f.knobs[2].at).toEqual(end.map((x) => expect.closeTo(x, 4)));
+  expect(opAt(boat(follow), f.trail)).toBe(follow);
 });
