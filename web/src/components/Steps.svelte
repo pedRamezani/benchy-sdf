@@ -108,7 +108,7 @@
           {#if open || (op.other && desk.open === op.other.source)}
             <div class="controls" {...edits}>
               {#if open}<p class="hint">{def.hint}</p>{/if}
-              {#each params(op.id, desk.unit) as param (param.key)}
+              {#each params(op.id, desk.unit).filter((p) => !isNumber(p) || !p.when || p.when(op.values)) as param (param.key)}
                 <Control {param} remember={desk.remember} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
               {/each}
               {#if stage.rough.some(Boolean)}<p class="hint">After a deformation, sharp edges can be a few tenths of a mm off in this preview. The Python result is measured exactly.</p>{/if}

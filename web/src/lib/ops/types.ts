@@ -2,7 +2,8 @@
 
 export type Vec3 = [number, number, number];
 export interface Box { lo: Vec3; hi: Vec3 }
-export interface NumberParam { key: string; label: string; min: number; max: number; step: number; value: number; unit: string }
+/** `when` hides the control while it would change nothing. */
+export interface NumberParam { key: string; label: string; min: number; max: number; step: number; value: number; unit: string; when?: (v: Values) => boolean }
 /** `not` names another choice that must stay different. */
 export interface ChoiceParam { key: string; label: string; options: string[]; value: string; not?: string }
 export type Param = NumberParam | ChoiceParam;

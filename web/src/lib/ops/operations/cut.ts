@@ -1,6 +1,6 @@
 /** Operations that cut, sweep, elongate or mirror the shape. */
 import { type Box, type OpDef } from '../types';
-import { AXES, center, num, pick, route, tuple } from '../util';
+import { AXES, cutAt, num, pick, route, tuple } from '../util';
 import { path } from '../../path';
 
 export const CUT: Record<string, OpDef> = {
@@ -45,10 +45,16 @@ export const CUT: Record<string, OpDef> = {
     }
   },
   elongate: {
-    label: 'Elongate', group: 'Cut and fold', hint: 'Insert straight length in the middle, leaving the ends alone',
-    params: [num('x', 'Length', 0, 80, 0.5, 20), num('y', 'Width', 0, 40, 0.5, 0), num('z', 'Height', 0, 40, 0.5, 0)],
-    python: (v, b) => `.elongate(${AXES.filter((k) => v[k]).map((k) => `${k}=${v[k]}, `).join('')}center=(${center(b).join(', ')}))`,
-    uniforms: (v, b) => [v.x / 2, v.y / 2, v.z / 2, ...center(b)],
+    label: 'Elongate', group: 'Cut and fold', hint: 'Cut, pull the halves apart and fill the gap with the cut face, leaving the ends alone',
+    // The cut goes through the middle unless moved off it, so links from before the cut could move keep their shape.
+    // A cut shows beside the length it opens, and only while that length is there.
+    params: [
+      num('x', 'Length', 0, 80, 0.5, 20), { ...num('cx', 'Cut forward', -40, 40, 0.5, 0), when: (v) => !!v.x },
+      num('y', 'Width', 0, 40, 0.5, 0), { ...num('cy', 'Cut sideways', -40, 40, 0.5, 0), when: (v) => !!v.y },
+      num('z', 'Height', 0, 40, 0.5, 0), { ...num('cz', 'Cut up', -40, 40, 0.5, 0), when: (v) => !!v.z }
+    ],
+    python: (v, b) => `.elongate(${AXES.filter((k) => v[k]).map((k) => `${k}=${v[k]}, `).join('')}center=(${cutAt(v, b).join(', ')}))`,
+    uniforms: (v, b) => [v.x / 2, v.y / 2, v.z / 2, ...cutAt(v, b)],
     glsl: (f, u) => `vec3 h = vec3(${u(0)}, ${u(1)}, ${u(2)}); return ${f}(p - clamp(p - vec3(${u(3)}, ${u(4)}, ${u(5)}), -h, h));`,
     box: (b, v) => ({ lo: [b.lo[0] - v.x / 2, b.lo[1] - v.y / 2, b.lo[2] - v.z / 2], hi: [b.hi[0] + v.x / 2, b.hi[1] + v.y / 2, b.hi[2] + v.z / 2] })
   },
