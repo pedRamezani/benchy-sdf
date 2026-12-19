@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
-const url = process.argv[2] ?? 'https://benchy-sdf.pedramezani.workers.dev/';
+const url = process.argv[2] ?? 'https://benchysdf.fyi/';
 const out = new URL('../../docs/assets/', import.meta.url).pathname;
 const executablePath = [
   process.env.BROWSER_PATH,

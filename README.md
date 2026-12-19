@@ -4,11 +4,11 @@
 [![Docs](https://github.com/pedRamezani/benchy-sdf/actions/workflows/docs.yml/badge.svg?branch=main)](https://pedramezani.github.io/benchy-sdf/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/pedRamezani/benchy-sdf/blob/main/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/pedRamezani/benchy-sdf/blob/main/LICENSE)
-[![Open the app](https://img.shields.io/badge/app-open-d4f25a)](https://benchy-sdf.pedramezani.workers.dev/)
+[![Open the app](https://img.shields.io/badge/app-open-d4f25a)](https://benchysdf.fyi/)
 
 An exact signed distance field of 3DBenchy, built from the CAD solid. You can deform it, combine it with other shapes and print it. It comes as a Python package and as an app in the browser.
 
-[![The app with the Twister example: a stretched and twisted Benchy next to the Python that makes it](https://raw.githubusercontent.com/pedRamezani/benchy-sdf/main/docs/assets/app.jpg)](https://benchy-sdf.pedramezani.workers.dev/)
+[![The app with the Twister example: a stretched and twisted Benchy next to the Python that makes it](https://raw.githubusercontent.com/pedRamezani/benchy-sdf/main/docs/assets/app.jpg)](https://benchysdf.fyi/)
 
 | Gyroid cutaway | Ship in a ring | Twisted vase |
 |:-:|:-:|:-:|
@@ -16,7 +16,7 @@ An exact signed distance field of 3DBenchy, built from the CAD solid. You can de
 
 ## Try it
 
-**In the browser:** [open the app](https://benchy-sdf.pedramezani.workers.dev/). Stack operations, look inside the shape, download an STL, and copy the Python that makes the same shape. Nothing is uploaded.
+**In the browser:** [open the app](https://benchysdf.fyi/). Stack operations, look inside the shape, download an STL, and copy the Python that makes the same shape. Nothing is uploaded.
 
 **In Python** (clone the repo; needs a C++ compiler):
 

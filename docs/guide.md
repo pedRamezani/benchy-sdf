@@ -106,4 +106,4 @@ Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=
 
 ## In the app
 
-Open [benchy-sdf.pedramezani.workers.dev](https://benchy-sdf.pedramezani.workers.dev/). Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out.
+Open [benchysdf.fyi](https://benchysdf.fyi/). Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out.
