@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
-import { guides, lockTo, opAt, places, put, settle, stance, turned, where } from '../src/lib/handles';
-import { count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES } from '../src/lib/ops';
+import { guides, lockTo, opAt, places, put, settle, type Stance, stance, type Turn, turned, where } from '../src/lib/handles';
+import { type Axis, type Box, count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
 import { build } from './build';
 import fixtures from './fixtures.json';
 
-const base = { lo: [-29.176499, -15.502432, 0], hi: [30.825824, 15.50241, 48] } as any;
+const base: Box = { lo: [-29.176499, -15.502432, 0], hi: [30.825824, 15.50241, 48] };
 const boat = (...ops: Op[]): Pipe => ({ source: MODEL, ops });
 
 test.each(fixtures)('prints the Python that was verified: $name', (f: any) => {
@@ -111,15 +111,20 @@ test('placing writes the last lines of a shape and nothing else', () => {
 });
 
 test('any number of turns fits in three rotations', () => {
-  const map = (s: any, p: any) => s.turns.reduce((q: any, t: any) => OPS.rotate.map!(t, base)!(q), p);
-  for (const hard of [false, true]) {
-    let now = { turns: [], move: [0, 0, 0] } as any, long = { turns: [] as any[] };
-    for (const [axis, by] of hard ? [['y', 90], ['x', 30], ['z', 45], ['x', 15]] : [['x', 30], ['y', 45], ['x', -75], ['z', 100], ['y', 15], ['x', 160]]) {
-      now = turned(now, [0, 0, 0], axis as string, by as number, 0.5);
-      long.turns.push({ axis, degrees: by });
+  const map = (turns: Turn[], p: Vec3) => turns.reduce((q, t) => OPS.rotate.map!(t, base)!(q), p);
+  const runs: [Axis, number][][] = [
+    [['x', 30], ['y', 45], ['x', -75], ['z', 100], ['y', 15], ['x', 160]],
+    [['y', 90], ['x', 30], ['z', 45], ['x', 15]]
+  ];
+  for (const run of runs) {
+    let now: Stance = { turns: [], move: [0, 0, 0] };
+    const long: Turn[] = [];
+    for (const [axis, by] of run) {
+      now = turned(now, [0, 0, 0], axis, by, 0.5);
+      long.push({ axis, degrees: by });
       expect(now.turns.length).toBeLessThanOrEqual(3);
     }
-    for (const p of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) map(now, p).forEach((v: number, i: number) => expect(v).toBeCloseTo(map(long, p)[i], 1));
+    for (const p of [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3[]) map(now.turns, p).forEach((v, i) => expect(v).toBeCloseTo(map(long, p)[i], 1));
   }
 });
 
