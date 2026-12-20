@@ -214,3 +214,13 @@ test('planes have dots that move them: Cut and Mirror half along their axis, Elo
   expect(e.knobs.map((k) => k.keys[0])).toEqual(['cx', 'x', 'x']);
   expect(e.knobs.map((k) => k.at[0])).toEqual([-10, -20, 0].map((d) => expect.closeTo(Math.round(mid * 100) / 100 + d, 6)));
 });
+
+test('Twist shows the line it turns about, Dish also the rings where its lift starts and is complete', () => {
+  const twist = create('twist', {}), t = guides(base, boat(twist), twist);
+  expect(t.curves).toHaveLength(1);
+  expect(t.curves[0].every((q) => q[0] === 0 && q[1] === 0)).toBe(true);
+  const dish = create('bend_radial', { dz: 10, r0: 5, r1: 32 }), d = guides(base, boat(dish), dish);
+  expect(d.curves.slice(1).map((c) => Math.round(Math.hypot(c[7][0], c[7][1])))).toEqual([5, 32]);
+  expect(d.curves[2][0][2]).toBe(base.lo[2] + 10);
+  expect(d.knobs.map((k) => k.keys)).toEqual([['r0', undefined, undefined], ['r1', undefined, 'dz']]);
+});

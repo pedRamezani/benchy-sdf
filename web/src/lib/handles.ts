@@ -89,6 +89,11 @@ function face(a: number, at: Vec3[number], { lo, hi }: Box, move: Move): Vec3[] 
   return out;
 }
 
+/** Points on a ring. */
+const RING = 64;
+/** The z axis, from a little below the box to a little above it. */
+const upright = ({ lo, hi }: Box): Vec3[] => { const pad = (hi[2] - lo[2]) * OVERHANG; return [[0, 0, lo[2] - pad], [0, 0, hi[2] + pad]]; };
+
 /** A plane across `axis` at `at`, with a dot in its middle that moves it. */
 const plane = (v: any, before: Box): Omit<Guides, 'trail'> => {
   const a = AXES.indexOf(v.axis), m = middle(before);
@@ -108,6 +113,17 @@ const GUIDES: Record<string, (v: any, before: Box, after: Box) => Omit<Guides, '
       out.knobs.push(on(c[a], `c${k}`, `the cut along ${k}`), on(c[a] - v[k] / 2, k, `a face of the gap along ${k}`), on(c[a] + v[k] / 2, k, `a face of the gap along ${k}`));
     });
     return out;
+  },
+  // The line it turns about.
+  twist: (_, before) => ({ faces: [], curves: [upright(before)], knobs: [] }),
+  // The line it is centred on, and rings under the shape where the lift starts and where it is complete. The dot on
+  // the outer ring sets how far out that is and, upward, how high.
+  bend_radial: (v, before) => {
+    const z = before.lo[2], ring = (r: number, h: number) => Array.from({ length: RING + 1 }, (_, n) => [r * Math.cos((2 * Math.PI * n) / RING), r * Math.sin((2 * Math.PI * n) / RING), h] as Vec3);
+    return {
+      faces: [], curves: [upright({ lo: before.lo, hi: [before.hi[0], before.hi[1], before.hi[2] + Math.max(0, v.dz)] }), ring(v.r0, z), ring(v.r1, z + v.dz)],
+      knobs: [{ keys: ['r0', undefined, undefined], label: 'where the lift starts', at: [v.r0, 0, z] }, { keys: ['r1', undefined, 'dz'], label: 'where the lift is complete, and how high', at: [v.r1, 0, z + v.dz] }]
+    };
   },
   cut: (v, before) => plane(v, before),
   symmetrize: (v, before) => plane(v, before),
