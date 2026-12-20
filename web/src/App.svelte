@@ -48,7 +48,7 @@
       stage = 'sending it to the GPU';
       renderer = new Renderer(canvas!, own?.data ?? boat);
       stage = 'drawing';
-      if (import.meta.env.DEV) (window as any).benchy = { renderer };
+      if (import.meta.env.DEV) window.benchy = { renderer };
     } catch (e) { fail(e); }
   }
   onMount(() => {

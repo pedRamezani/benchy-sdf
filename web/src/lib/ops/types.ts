@@ -3,36 +3,50 @@
 export type Vec3 = [number, number, number];
 export interface Box { lo: Vec3; hi: Vec3 }
 /** `when` hides the control while it would change nothing. */
-export interface NumberParam { key: string; label: string; min: number; max: number; step: number; value: number; unit: string; when?: (v: Values) => boolean }
+export interface NumberParam<K extends string = string> {
+  key: K; label: string; min: number; max: number; step: number; value: number; unit: string; when?: (v: Values) => boolean;
+}
 /** `not` names another choice that must stay different. */
-export interface ChoiceParam { key: string; label: string; options: string[]; value: string; not?: string }
+export interface ChoiceParam<K extends string = string, O extends string = string> {
+  key: K; label: string; options: readonly O[]; value: O; not?: string;
+}
 export type Param = NumberParam | ChoiceParam;
 export type Values = Record<string, number | string>;
+/** A function of the values that, like a method, also accepts values of a narrower type. */
+type Method<V, R> = { check(v: V): R }['check'];
+/** The values a list of controls gives, by key: a number, or one of the options. */
+export type ValuesOf<P extends readonly Param[]> = {
+  [Q in P[number] as Q['key']]: Q extends { options: readonly (infer O)[] } ? O : number;
+};
 /** Where a shape starts: the measured model ("model") or one of SHAPES. */
 export interface Source { id: string; values: Values }
 /** A source and what happens to it. Operations that join two shapes carry the second one, itself a pipe. */
 export interface Pipe { source: Source; ops: Op[] }
 export interface Op { id: string; on: boolean; values: Values; other?: Pipe }
 
-export interface OpDef {
+/**
+ * How an operation works, in both the preview and Python. `V` are its values by key, as `op()` infers them from
+ * `params`. The functions are methods so that a definition with its own values still counts as an OpDef.
+ */
+export interface OpDef<V extends Values = Values> {
   label: string;
   group: 'Combine' | 'Deform' | 'Offset' | 'Cut and fold' | 'Place';
   hint: string;
-  params: Param[];
-  python: (v: any, box: Box) => string;
+  params: readonly Param[];
+  python(v: V, box: Box): string;
   /** Up to 8 numbers the GLSL reads as u(0) to u(7). */
-  uniforms: (v: any, box: Box) => number[];
+  uniforms(v: V, box: Box): number[];
   /** Function body taking `vec3 p`, returning a distance. `f` evaluates the shape before this operation, `g` the second one. */
-  glsl: (f: string, u: (i: number) => string, row: number, g: string) => string;
+  glsl(f: string, u: (i: number) => string, row: number, g: string): string;
   /** Points of a curve the GLSL can look up with along(row, t, ...). */
-  path?: (v: any, box: Box) => Vec3[];
+  path?(v: V, box: Box): Vec3[];
   /** Where a point of the shape goes, for operations that move it. The box follows from it unless `box` knows a tighter one. */
-  map?: (v: any, box: Box) => ((p: Vec3) => Vec3) | undefined;
-  box?: (b: Box, v: any, other: Box) => Box;
+  map?(v: V, box: Box): ((p: Vec3) => Vec3) | undefined;
+  box?(b: Box, v: V, other: Box): Box;
   /** Something worth saying about these values, if anything. */
-  warn?: (v: any, box: Box) => string | undefined;
+  warn?(v: V, box: Box): string | undefined;
   /** Reads true distances from its input, so a distorted input has to be corrected first. */
-  needsDistance?: boolean | ((v: any) => boolean);
+  needsDistance?: boolean | Method<V, boolean>;
   /** Takes a second shape. The value is where it appears at first, in a part of this box. */
   joins?: { id: string; at: (b: Box) => Vec3 };
   /** Returns values smaller than the true distance. */
@@ -40,14 +54,15 @@ export interface OpDef {
   /** Throws part of the shape away. While its line is open, the preview shows that part see-through. */
   removes?: boolean;
 }
-export interface ShapeDef {
+/** A shape with a formula. `V` as in OpDef. */
+export interface ShapeDef<V extends Values = Values> {
   label: string;
-  params: Param[];
-  python: (v: any) => string;
-  uniforms: (v: any) => number[];
+  params: readonly Param[];
+  python(v: V): string;
+  uniforms(v: V): number[];
   /** Function body taking `vec3 p`, returning the exact distance. */
-  glsl: (u: (i: number) => string) => string;
-  box: (v: any) => Box;
+  glsl(u: (i: number) => string): string;
+  box(v: V): Box;
   /** Values that cannot be drawn as they are, put right. */
-  fit?: (v: any) => Values;
+  fit?(v: V): Values;
 }

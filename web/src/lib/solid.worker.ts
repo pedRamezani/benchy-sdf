@@ -1,9 +1,10 @@
 import { Solid } from './solid';
+import type { Job } from './open';
 
 let solid: Solid;
-self.onmessage = ({ data }: MessageEvent) => {
+self.onmessage = ({ data }: MessageEvent<Job>) => {
   try {
-    if (data.module) { solid = new Solid(data.module, data.file, data.skin); self.postMessage({ info: solid.info, closed: solid.closed }); return; }
+    if ('module' in data) { solid = new Solid(data.module, data.file, data.skin); self.postMessage({ info: solid.info, closed: solid.closed }); return; }
     const values = solid.blocks(data.origin, data.step, data.at, data.dim);
     self.postMessage({ values }, { transfer: [values.buffer] });
   } catch (e) {
