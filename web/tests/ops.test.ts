@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
-import { guides, opAt, places, put, settle, stance, turned, where } from '../src/lib/handles';
+import { guides, lockTo, opAt, places, put, settle, stance, turned, where } from '../src/lib/handles';
 import { count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES } from '../src/lib/ops';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
@@ -238,4 +238,14 @@ test('Bend shows its arc with a dot at the end for the angle, Wave its wave with
     expect(k.at[0]).toBeLessThanOrEqual(Math.max(...xs) + 1e-9);
   }
   expect(Math.abs(w.knobs[1].at[0] - w.knobs[0].at[0])).toBeCloseTo(30, 6);
+});
+
+test('a drag that starts along an arm moves along that arm alone, one across moves freely, and Shift always locks', () => {
+  const s: [number, number][] = [[1, 0], [0, -1], [0.7, 0.7]];
+  expect(lockTo(s, [0, 1], [10, 1])).toBe(0);
+  expect(lockTo(s, [0, 1], [-10, -1])).toBe(0); // against the arm counts too
+  expect(lockTo(s, [0, 1], [1, 8])).toBe(1);
+  expect(lockTo(s, [0, 1], [5, 5])).toBeUndefined();
+  expect(lockTo(s, [0, 1], [5, 4], true)).toBe(0);
+  expect(lockTo(s, [0, 1, 2], [5, 5])).toBe(2);
 });

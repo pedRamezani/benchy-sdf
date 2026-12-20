@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { type Camera, type Frame, look, project } from '../lib/camera';
   import { heat, hot } from '../lib/hot.svelte';
-  import { facing, guides, opAt, opened, placing, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
+  import { facing, guides, lockTo, opAt, opened, placing, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
   import { AXES, type Box, count, MAX_OPS, type NumberParam, type Op, params, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
 
   /** A dot on every shape that can be moved. The one that is open for editing also gets an arm per axis, or rings to turn it. */
@@ -10,6 +10,8 @@
 
   type Dot = [number, number];
   const ARM = 64, SHORTEST = 14, RING = 62, OUTSIDE = 1.4;
+  /** Pixels a pointer moves before a drag starts: enough to tell which way it goes. */
+  const START = 6;
   const view = $derived(look(cam, aim, plan(base, pipe).start));
   const all = $derived(places(base, pipe));
   const active = $derived(opened(all, selected));
@@ -71,13 +73,18 @@
     held = { i, k, turn: turning && k !== undefined, moving: false, text: '' };
     if (!was) selected = all[i].item;
   }
-  function begin() {
+  function begin(e: PointerEvent) {
     if (!pull || !held) return;
     remember();
     hold();
     held.moving = true;
     const { i, k, turn: round } = held, [x0, y0] = pull.from, room = MAX_OPS - count(pipe);
-    pull.go = round ? turner(i, k!, room) : mover(i, k, room, x0, y0);
+    if (!round && k === undefined) {
+      // A drag that starts along an arm moves along that arm alone; Shift makes it always.
+      const { s } = reachOf(i);
+      held.k = lockTo(s, facing(s), [e.clientX - x0, e.clientY - y0], e.shiftKey);
+    }
+    pull.go = round ? turner(i, k!, room) : mover(i, held.k, room, x0, y0);
   }
   function mover(i: number, k: number | undefined, room: number, x0: number, y0: number) {
     const show = shower(i), ranges = params('translate', unit) as NumberParam[], free = k === undefined ? facing(reachOf(i).s) : [k];
@@ -119,8 +126,8 @@
   function drag(e: PointerEvent) {
     if (!pull || !held) return;
     if (!held.moving) {
-      if (Math.hypot(e.clientX - pull.from[0], e.clientY - pull.from[1]) < (e.pointerType === 'touch' ? 6 : 3)) return;
-      begin();
+      if (Math.hypot(e.clientX - pull.from[0], e.clientY - pull.from[1]) < START) return;
+      begin(e);
     }
     if (!pull.go(e.clientX, e.clientY)) onfull();
   }
@@ -167,10 +174,14 @@
   function pullKnob(e: PointerEvent) {
     if (!tug) return;
     if (!tug.moving) {
-      if (Math.hypot(e.clientX - tug.from[0], e.clientY - tug.from[1]) < (e.pointerType === 'touch' ? 6 : 3)) return;
+      if (Math.hypot(e.clientX - tug.from[0], e.clientY - tug.from[1]) < START) return;
       remember();
       hold();
       tug.moving = true;
+      if (tug.k === undefined) {
+        const { keys, s, long } = knobShow(tug.n), seen = [0, 1, 2].filter((a) => keys[a] && (Math.hypot(...s[a]) / long) * ARM > SHORTEST);
+        tug.k = lockTo(s, seen.length < 3 ? seen : facing(s), [e.clientX - tug.from[0], e.clientY - tug.from[1]], e.shiftKey);
+      }
       tug.go = knobMover(tug.n, tug.k, ...tug.from);
       heat(guided, keysOf(tug.n, tug.k));
     }

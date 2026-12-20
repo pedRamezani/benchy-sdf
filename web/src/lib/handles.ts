@@ -238,6 +238,21 @@ export function slopes(show: (v: Vec3) => Dot, v: Vec3, h = 0.01): Dot[] {
   return v.map((_, k) => { const b = show(v.map((x, i) => (i === k ? x + h : x)) as Vec3); return [(b[0] - a[0]) / h, (b[1] - a[1]) / h]; });
 }
 
+/** How close, in degrees, the start of a drag has to run to an arm to move along that arm alone. */
+export const LOCK = 20;
+/**
+ * Which of the axes in `among` a drag that starts in direction `d` on the screen moves along alone: the one whose arm
+ * (direction `s`, either way) it runs within LOCK° of, or with `force` (Shift held) the nearest. None for a drag across.
+ */
+export function lockTo(s: Dot[], among: number[], d: Dot, force = false): number | undefined {
+  const angle = (a: number) => {
+    const n = Math.hypot(...s[a]) * Math.hypot(...d);
+    return n ? (Math.acos(Math.min(1, Math.abs(s[a][0] * d[0] + s[a][1] * d[1]) / n)) * 180) / Math.PI : 90;
+  };
+  const best = among.reduce<number | undefined>((b, a) => (b === undefined || angle(a) < angle(b) ? a : b), undefined);
+  return best !== undefined && (force || angle(best) < LOCK) ? best : undefined;
+}
+
 /** The two directions that can follow a pointer best, which is the plane that faces the viewer most. */
 export function facing(s: Dot[]): number[] {
   const area = ([i, j]: number[]) => Math.abs(s[i][0] * s[j][1] - s[i][1] * s[j][0]);
