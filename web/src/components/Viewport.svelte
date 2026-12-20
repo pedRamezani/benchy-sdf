@@ -12,20 +12,20 @@
   let cam = $state<Camera>({ az: -0.85, el: 0.4, zoom: 0.78 });
   let width = $state(0), height = $state(0);
   // The middle of the picture stays put while a line is open or a shape is dragged, or it would run along with
-  // every change. Once the line is closed it catches up.
+  // every change. When another line opens or the line closes, it catches up with what the steps keep.
   const center = $derived(middle(plan(base, pipe).box));
-  const aim = new Tween<Vec3 | undefined>(undefined, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320, easing: cubicOut });
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const aim = new Tween<Vec3 | undefined>(undefined, { duration: still ? 0 : 320, easing: cubicOut });
   function hold() { aim.set(aim.current ?? center, { duration: 0 }); }
-  async function release() {
-    if (selected) return;
+  async function catchUp() {
+    hold();
     const to = center;
     await aim.set(to);
-    if (aim.target === to) aim.set(undefined, { duration: 0 });
+    if (!selected && aim.target === to) aim.set(undefined, { duration: 0 });
   }
-  $effect(() => {
-    const open = !!selected;
-    untrack(() => (open ? hold() : aim.current && release()));
-  });
+  /** After a drag: catches up only if no line is open, since an open line keeps the picture still. */
+  async function release() { if (!selected) await catchUp(); }
+  $effect(() => { void selected; untrack(catchUp); });
   let settle: ReturnType<typeof setTimeout>, pinch = 0;
   const pointers = new Map<number, [number, number]>();
 
@@ -35,8 +35,17 @@
   const within = (ms: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.sqrt(ms / cost)));
   // Jagged edges are smoothed once the view rests, one picture at a time, so that a touch never waits for more than one.
   const PASSES = 8;
-  // An open line that throws part of the shape away shows that part see-through.
+  // An open line that throws part of the shape away shows that part see-through. It fades in and out, and the
+  // last one stays drawn until it has faded.
   const ghost = $derived(selected && 'on' in selected && selected.on && OPS[selected.id].removes ? selected : undefined);
+  const fade = new Tween(0, { duration: still ? 0 : 240, easing: cubicOut });
+  let ghostly = $state<Op>();
+  $effect(() => {
+    const g = ghost;
+    untrack(() => {
+      if (g) { ghostly = g; fade.set(1); } else fade.set(0).then(() => { if (!ghost) ghostly = undefined; });
+    });
+  });
   async function run() {
     if (running) return;
     running = true;
@@ -46,13 +55,13 @@
         wanted = undefined;
         await new Promise(requestAnimationFrame);
         renderer.use(model);
-        const extra = renderer.draw(pipe, cam, slice, q, covered, aim.current, 0, drafting, ghost), ms = await renderer.finished();
+        const extra = renderer.draw(pipe, cam, slice, q, covered, aim.current, 0, drafting, ghostly, fade.current), ms = await renderer.finished();
         const final = !wanted && !drafting;
         if (!extra) cost = cost / 2 + Math.max(1, ms - 2) / (q * q) / 2;
         for (let pass = 1; final && pass < PASSES && !wanted && renderer; pass++) {
           await new Promise(requestAnimationFrame);
           if (wanted || !renderer) break;
-          renderer.draw(pipe, cam, slice, q, covered, aim.current, pass, false, ghost);
+          renderer.draw(pipe, cam, slice, q, covered, aim.current, pass, false, ghostly, fade.current);
           await renderer.finished();
         }
       }
@@ -69,7 +78,7 @@
     if (!renderer) return;
     void subject;
     void JSON.stringify([model, pipe, cam, slice, covered, aim.current]);
-    void ghost;
+    void ghostly; void fade.current;
     redraw();
   });
   onMount(() => {

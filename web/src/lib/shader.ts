@@ -168,7 +168,7 @@ void main() { gl_Position = vec4(vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID =
 
 export const VIEW = `
 uniform vec3 eye, center; uniform mat3 cam; uniform vec3 res; uniform float radius, slice, bed; uniform int axis; uniform bool distorted; uniform vec2 shift;
-uniform bool ghosted;
+uniform float ghosted;
 out vec4 frag;
 
 vec3 grad(vec3 p, float e) {
@@ -212,8 +212,9 @@ void main() {
     col = vec4(pow(c, vec3(.85)), 1);
   }
 #ifdef GHOST
-  // What the open operation throws away: the shape without it, where that is in front of what is kept. Pale lime, brighter at its rim.
-  if (ghosted && seen) {
+  // What the open operation throws away: the shape without it, where that is in front of what is kept. Pale lime, brighter
+  // at its rim; ghosted fades it in and out.
+  if (ghosted > 0. && seen) {
     float tg = t0, near = hit ? t : t1; bool found = false;
     for (int i = 0; i < 200 && tg < near; i++) { float d = ghost(eye + rd * tg); if (d < tg * 2e-5 + 1e-4) { found = true; break; } tg += max(d * .8, tg * 2e-5); }
     vec3 pg = eye + rd * tg;
@@ -221,7 +222,7 @@ void main() {
       float e = max(.07 * size, tg * .0003); vec2 h = vec2(e, -e);
       vec3 n = normalize(h.xyy * ghost(pg + h.xyy) + h.yyx * ghost(pg + h.yyx) + h.yxy * ghost(pg + h.yxy) + h.xxx * ghost(pg + h.xxx));
       float rim = 1. - abs(dot(n, rd));
-      col = mix(col, vec4(.78, .96, .33, 1), .1 + .35 * rim * rim);
+      col = mix(col, vec4(.78, .96, .33, 1), (.1 + .35 * rim * rim) * ghosted);
     }
   }
 #endif

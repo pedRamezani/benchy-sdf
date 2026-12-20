@@ -31,6 +31,9 @@ export const MODEL: Source = { id: 'model', values: {} };
 export interface Stage { op: Op; slot: number; before: Box; after: Box; other?: Plan; /** Which inputs (the shape, the second one) are not in mm although this operation reads them so. */ rough: [boolean, boolean] }
 export interface Plan { /** With values that fit together. */ source: Source; slot: number; start: Box; stages: Stage[]; box: Box; /** Whether the values are smaller than mm in the end. */ distorted: boolean }
 
+/** The same pipe with one operation switched off, wherever it is nested. */
+export const without = (pipe: Pipe, off: Op): Pipe => ({ ...pipe, ops: pipe.ops.map((op) => (op === off ? { ...op, on: false } : op.other ? { ...op, other: without(op.other, off) } : op)) });
+
 /** Whether an operation reads how far away its input is, not only where its surface is. */
 export const measures = ({ id, values }: Op): boolean => { const { needsDistance: n } = OPS[id]; return typeof n === 'function' ? n(values) : !!n; };
 

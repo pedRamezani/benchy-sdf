@@ -1,6 +1,6 @@
 import { type Camera, look, middle } from './camera';
 import { type FieldData, spline } from './data';
-import { type Box, MAX_SLOTS, type Model, type Op, OPS, type Pipe, plan, type Plan, type Vec3 } from './ops';
+import { type Box, MAX_SLOTS, type Model, type Op, type Pipe, plan, without, type Plan, type Vec3 } from './ops';
 import { NODES } from './path';
 import { field, type Grid, MAX_GRIDS, MEASURE, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
 
@@ -206,7 +206,7 @@ export class Renderer {
   }
 
   /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left, or the point `aim` is. `pass` counts the pictures of the same view that are averaged to smooth the edges. `draft` allows rougher distances for a shape that just changed. Returns whether this took longer than drawing alone. */
-  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3, pass = 0, draft = false, ghost?: Op): boolean {
+  draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3, pass = 0, draft = false, ghost?: Op, strength = 1): boolean {
     const { gl, canvas } = this;
     const shape = plan(this.bounds, pipe), { source: key, grids } = field(shape, ghost), fresh = !this.view || key !== this.key;
     const measured = this.measure(grids, draft);
@@ -214,7 +214,9 @@ export class Renderer {
     const s = Math.min(devicePixelRatio, 2) * quality;
     const w = Math.max(1, Math.round(canvas.clientWidth * s)), h = Math.max(1, Math.round(canvas.clientHeight * s));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const { at, id } = this.view, { box } = shape;
+    const { at, id } = this.view;
+    // The see-through part can reach past what is kept, so the march has to reach it too.
+    const whole = ghost && plan(this.bounds, without(pipe, ghost)).box, box: Box = whole ? { lo: shape.box.lo.map((x, i) => Math.min(x, whole.lo[i])) as Vec3, hi: shape.box.hi.map((x, i) => Math.max(x, whole.hi[i])) as Vec3 } : shape.box;
     const center = middle(box), radius = Math.hypot(...box.lo.map((x, i) => box.hi[i] - x)) / 2 + this.data.unit;
     const { eye, right, up, back } = look(cam, aim ?? center, shape.start);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -227,8 +229,7 @@ export class Renderer {
     gl.uniform1i(at.axis, slice.on ? slice.axis : -1); gl.uniform1f(at.slice, slice.at);
     gl.uniform1i(at.distorted, +shape.distorted); gl.uniform1f(at.bed, Math.max(60 * this.data.unit, Math.hypot(center[0], center[1]) + radius));
     // Each picture looks through another spot of the pixel. Spread by the R2 sequence, the first in the middle.
-    // The see-through part costs a second march, so it waits until the view rests.
-    gl.uniform1i(at.ghosted, +!draft);
+    gl.uniform1f(at.ghosted, ghost ? strength : 0);
     gl.uniform2f(at.shift, ...([0.7549, 0.5698].map((a) => ((0.5 + pass * a) % 1) - 0.5) as [number, number]));
     if (pass) { gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, 1 / (pass + 1)); }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
