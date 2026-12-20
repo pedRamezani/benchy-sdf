@@ -16,7 +16,7 @@ An operation shown in the app exists twice: a method in one of the mixins in `sr
 ## Shapes and nesting
 
 - In the app a shape is centred on the origin and is placed by operations. `center=` is a convenience of the Python functions only.
-- A shape is a function in `shapes.py` and an entry in `SHAPES` in `web/src/lib/ops/shapes.ts`, and needs a fixture like an operation. Its Python needs the formula and its triangles; add it to `SHAPES` in `tests/test_shapes.py`.
+- A shape is a function in `shapes.py` and an entry in `SHAPES` in `web/src/lib/ops/shapes.ts`, and needs a fixture like an operation. Its Python needs the formula and its triangles; add it to `SHAPES` in `tests/test_shapes.py`. A shape that only bounds the distance (`implicit`, which Python marks `shrunk`) sets `distorts`, so offsets after it are measured in the app as they are re-measured in Python; it is tested in `tests/test_shapes.py` instead.
 - An operation with `joins` carries a second pipe in `other`. Its `glsl` gets that shape as `g`, its `box` gets that box. `plan()` walks the whole tree once and hands every operation and source a slot for its numbers; the panel, the code, the shader and the uniforms all read the plan.
 
 Changing what an existing operation does needs steps 1 to 4 too: rerun `make fixtures`, or the shader is tested against the old shape.

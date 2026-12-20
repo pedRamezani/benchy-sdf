@@ -33,5 +33,6 @@ export const names = ({ source, ops }: Pipe, file?: string): string[] =>
 export const imports = (pipe: Pipe, file?: string) => `from benchysdf import ${[...new Set(names(pipe, file))].sort().join(', ')}`;
 
 export function python(base: Box, pipe: Pipe, model: Model = 'original', file?: string, wrap = 0): string {
-  return [imports(pipe, file), '', 'shape = (', ...lines(base, pipe, model, file, wrap).map((l) => `    ${l}`), ')', `shape.save(${JSON.stringify(stem(pipe.source, file) + '.3mf')})`, ''].join('\n');
+  const body = lines(base, pipe, model, file, wrap), numpy = body.some((l) => l.includes('np.')) ? ['import numpy as np'] : [];
+  return [...numpy, imports(pipe, file), '', 'shape = (', ...body.map((l) => `    ${l}`), ')', `shape.save(${JSON.stringify(stem(pipe.source, file) + '.3mf')})`, ''].join('\n');
 }

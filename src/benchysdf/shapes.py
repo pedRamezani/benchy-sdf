@@ -248,6 +248,68 @@ def prism(
     return Primitive(f, [c - size, c + size], lambda: _turned(ends, around, c, axis))
 
 
+Equation: TypeAlias = Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]
+"""f(x, y, z) of three arrays, negative inside and 0 on the surface."""
+
+
+class Implicit(Field):
+    """The field of an equation. `slope` is what its estimate was divided by to stay a safe bound."""
+
+    def __init__(self, fn: Fn, bounds: ArrayLike, slope: float) -> None:
+        """The field `fn` inside `bounds`, already divided by `slope`."""
+        super().__init__(fn, bounds, shrunk=slope > 1)
+        self.slope = slope
+
+
+def implicit(
+    fn: Equation,
+    bounds: ArrayLike,
+    *,
+    scale: float = 1.0,
+    gradient: Callable[[np.ndarray, np.ndarray, np.ndarray], Sequence[np.ndarray]] | None = None,
+    clamp: float = 0.2,
+    slope: float | None = None,
+) -> Implicit:
+    """The solid where fn(x, y, z) < 0, inside `bounds`: a (2, 3) box, or one number r for the cube from -r to r.
+
+    fn can be any equation. Its value divided by the length of its gradient is close to the distance near the
+    surface, so the result can be offset and joined with `smooth=` like the other shapes. fn is called with the
+    coordinates divided by `scale`, so it can be written in its own units. `gradient` gives the three derivatives
+    of fn in those units, which are otherwise taken numerically. Values are held within `clamp` of those units
+    from the surface (clamp * scale mm), as the estimate gets worse further away.
+
+    The estimate can still overshoot the distance, most where the surface curves tightly. The result is divided
+    by `slope`, the steepest gradient of the estimate, to stay a safe bound. By default that is measured at
+    random points near the surface, and what it has beyond 1 gets a tenth more, but a spike narrower than their spacing can still pass.
+    """
+    b = np.asarray(bounds, float)
+    lo, hi = (-np.abs(b) * np.ones(3), np.abs(b) * np.ones(3)) if b.ndim == 0 else (b[0], b[1])
+    _positive(scale=scale, clamp=clamp, size=hi - lo)
+    e, reach = 1e-4, clamp * scale  # the step of the numerical gradient in the units of fn; the clamp in mm
+
+    def estimate(p: np.ndarray) -> np.ndarray:
+        x, y, z = (p / scale).T
+        f = fn(x, y, z)
+        if gradient:
+            g = np.stack(np.broadcast_arrays(*gradient(x, y, z)), -1)
+        else:
+            g = np.stack([fn(*(p / scale + d).T) - fn(*(p / scale - d).T) for d in np.eye(3) * e], -1) / (2 * e)
+        size = np.linalg.norm(g, axis=1) / scale
+        return np.clip(f / np.maximum(size, 1e-30), -reach, reach)
+
+    if slope is None:
+        # The steepest gradient of the estimate, where it is not clamped, at random points. What it has beyond
+        # 1 gets a tenth more for the peaks between them.
+        p = np.random.default_rng(0).uniform(lo, hi, (200000, 3))
+        p = p[np.abs(estimate(p)) < reach]
+        steps = np.stack([estimate(p + x) - estimate(p - x) for x in np.eye(3) * 1e-3 * reach], -1) / (2e-3 * reach)
+        slope = 1.1 * float(np.linalg.norm(steps, axis=1).max(initial=0)) - 0.1
+    if slope < 1 + 1e-6:
+        slope = 1.0
+    c, h = (lo + hi) / 2, (hi - lo) / 2
+    return Implicit(lambda p: np.maximum(estimate(p), _outside(*(np.abs(p - c) - h).T)) / slope, [lo, hi], slope)
+
+
 def torus(radius: float = 5.0, tube: float = 1.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)) -> Primitive:
     """A ring. `radius` goes to the middle of the tube, `tube` is the radius of the tube."""
     _positive(radius=radius, tube=tube)

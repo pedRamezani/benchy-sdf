@@ -40,7 +40,7 @@ export const measures = ({ id, values }: Op): boolean => { const { needsDistance
 /** Walks a pipe and everything nested in it once. `base` is the box of the measured model. Switched-off operations change nothing. */
 export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { slot: 0 }): Plan {
   const source = { id, values: entry(SHAPES, id)?.fit?.(values) ?? values }, slot = next.slot++, start = source.id === 'model' ? base : SHAPES[source.id].box(source.values);
-  let box = start, dirty = false;
+  let box = start, dirty = !!entry(SHAPES, source.id)?.distorts;
   const stages = ops.map((op): Stage => {
     const def = OPS[op.id], slot = next.slot++, before = box, other = op.other && plan(base, op.other, next);
     if (!op.on) return { op, slot, before, after: before, other, rough: [false, false] };

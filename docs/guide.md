@@ -58,6 +58,23 @@ benchy() - nut.translate(z=1.2)
 
 Sizes are in mm and come first, then `axis` and `center`. Twisting, stretching or saving a shape keeps its edges sharp. Once shapes are combined, the result is meshed at `voxel` when it is saved or deformed.
 
+### Shapes from an equation
+
+`implicit` turns any equation into a shape: the solid is where `fn(x, y, z) < 0`, inside `bounds` (one number r for the cube from -r to r). It divides the equation by the length of its gradient, which reads close to mm near the surface, so offsets and smooth joins work on it:
+
+```python
+import numpy as np
+
+from benchysdf import implicit, sphere
+
+gyroid = lambda x, y, z: np.sin(x) * np.cos(y) + np.sin(y) * np.cos(z) + np.sin(z) * np.cos(x)
+implicit(gyroid, 15, scale=2).intersect(sphere(14)).shell(1).save("gyroid.3mf")
+```
+
+`scale` is how many mm one unit of the equation is. `gradient=` gives the derivatives if you know them; otherwise they are taken numerically. That estimate can still overshoot the distance where the surface curves tightly, so `implicit` measures how steep it is at random points and divides by that, its `slope`. A result divided like that is `shrunk`, so offsets re-measure it first. Values stop at `clamp` units from the surface (`clamp * scale` mm): a smaller clamp gives a smaller slope.
+
+In the app, **Equation** offers Goursat's surface (a tangle cube), the gyroid and Schwarz P with a level from -1 to 1, and prints the clamp and slope that are checked for every level.
+
 In the viewer these are **Add a shape**, **Subtract a shape** and **Keep the overlap**. The second shape can be any of these, or the boat or your STL again. One STL can be open at a time.
 
 ## Models

@@ -19,6 +19,28 @@ export const turned = <const S extends readonly NumberParam[]>(
   return def;
 };
 
+/**
+ * The equations Equation offers, as Python lambdas and as GLSL of `q` with the gradient `g`. Each gets a level from -1 to 1 as
+ * the constant `c` it needs, and the clamp and slope that tests/test_shapes.py checks for every level.
+ */
+const EQUATIONS = {
+  goursat: {
+    python: (c: number) => `x**4 + y**4 + z**4 - 5 * (x**2 + y**2 + z**2) + ${c}`, constant: (l: number) => tidy(9.8 - 2 * l), clamp: 0.1, slope: 1.9,
+    glsl: 'f = dot(q * q, q * q) - 5. * dot(q, q) + c; g = 4. * q * q * q - 10. * q;'
+  },
+  gyroid: {
+    python: (c: number) => `np.sin(x) * np.cos(y) + np.sin(y) * np.cos(z) + np.sin(z) * np.cos(x)${plus(c)}`, constant: (l: number) => -l, clamp: 0.3, slope: 1.8,
+    glsl: 'vec3 s = sin(q), k = cos(q); f = dot(s, k.yzx) + c; g = k * k.yzx - s.zxy * s;'
+  },
+  schwarz: {
+    python: (c: number) => `np.cos(x) + np.cos(y) + np.cos(z)${plus(c)}`, constant: (l: number) => tidy(-0.8 * l), clamp: 0.3, slope: 2,
+    glsl: 'f = cos(q.x) + cos(q.y) + cos(q.z) + c; g = -sin(q);'
+  }
+};
+const KINDS = Object.keys(EQUATIONS) as (keyof typeof EQUATIONS)[];
+/** A constant added at the end of an equation, or nothing for 0. */
+const plus = (c: number) => (c > 0 ? ` + ${c}` : c < 0 ? ` - ${-c}` : '');
+
 /** Shapes with a formula, all centred on the origin: operations do the placing. Each is also a function in src/benchysdf/shapes.py. */
 export const SHAPES: Record<string, ShapeDef> = {
   box: shape({
@@ -50,5 +72,22 @@ export const SHAPES: Record<string, ShapeDef> = {
       float x = q.x * cos(t) - ${u(1)}, y = max(abs(q.x * sin(t)) - ${u(1)} * tan(n), 0.);
       return corner(vec2(x > 0. ? length(vec2(x, y)) : x, abs(q.y) - ${u(2)} * .5));`, 'prism', (v) => ({ ...v, sides: Math.round(v.sides) })),
   torus: turned('Torus', [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4)], (v) => v.radius + v.tube, (v) => v.tube,
-    (u) => `return length(vec2(q.x - ${u(0)}, q.y)) - ${u(1)};`, 'torus', (v) => ({ ...v, tube: Math.min(v.tube, tidy(v.radius * 0.95)) }))
+    (u) => `return length(vec2(q.x - ${u(0)}, q.y)) - ${u(1)};`, 'torus', (v) => ({ ...v, tube: Math.min(v.tube, tidy(v.radius * 0.95)) })),
+  // The value of the equation over the length of its gradient, held within the clamp and the cube, then divided by the slope.
+  implicit: shape({
+    label: 'Equation',
+    params: [pick('equation', 'Equation', KINDS), num('scale', 'Scale', 0.5, 20, 0.1, 3), num('level', 'Level', -1, 1, 0.05, 0, ''), num('size', 'Size', 2, 120, 1, 30)],
+    python: (v) => {
+      const e = EQUATIONS[v.equation];
+      return `implicit(lambda x, y, z: ${e.python(e.constant(v.level))}, ${tidy(v.size / 2)}, scale=${v.scale}, clamp=${e.clamp}, slope=${e.slope})`;
+    },
+    uniforms: (v) => { const e = EQUATIONS[v.equation]; return [KINDS.indexOf(v.equation), v.scale, e.constant(v.level), v.size / 2, e.clamp * v.scale, e.slope]; },
+    glsl: (u) => `vec3 q = p / ${u(1)}, g; float f, c = ${u(2)}, k = ${u(0)};
+      if (k < .5) { ${EQUATIONS.goursat.glsl} } else if (k < 1.5) { ${EQUATIONS.gyroid.glsl} } else { ${EQUATIONS.schwarz.glsl} }
+      float d = clamp(f * ${u(1)} / max(length(g), 1e-30), -${u(4)}, ${u(4)});
+      vec3 b = abs(p) - ${u(3)};
+      return max(d, length(max(b, 0.)) + min(max(b.x, max(b.y, b.z)), 0.)) / ${u(5)};`,
+    box: (v) => about([v.size / 2, v.size / 2, v.size / 2]),
+    distorts: true
+  })
 };
