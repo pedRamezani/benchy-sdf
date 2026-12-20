@@ -56,24 +56,33 @@
 <button bind:this={button} type="button" class="btn" popovertarget="{id}-list" aria-keyshortcuts="?" title="The keys, also with ?"><Icon name="keys" />Keys</button>
 <div bind:this={box} id="{id}-list" class="keys" popover="auto" role="dialog" aria-labelledby="{id}-title" style={place} onbeforetoggle={opening}>
   <h2 id="{id}-title">Keys</h2>
-  {#each GROUPS as { title, rows } (title)}
-    <h3>{title}</h3>
-    <dl>
-      {#each rows as [alternatives, what] (what)}
-        <dt>{#each alternatives as keys, n (n)}{#if n}<span class="or">or</span>{/if}{#each keys as k (k)}<kbd>{k}</kbd>{/each}{/each}</dt>
-        <dd>{what}</dd>
-      {/each}
-    </dl>
-  {/each}
+  <!-- One table, so the keys and what they do line up in two columns across every group. -->
+  <table>
+    {#each GROUPS as { title, rows } (title)}
+      <tbody>
+        <tr><th colspan="2" scope="rowgroup">{title}</th></tr>
+        {#each rows as [alternatives, what] (what)}
+          <tr>
+            <td class="combo">{#each alternatives as keys, n (n)}{#if n}<span class="or">or</span>{/if}<span class="keys-of">{#each keys as k (k)}<kbd>{k}</kbd>{/each}</span>{/each}</td>
+            <td>{what}</td>
+          </tr>
+        {/each}
+      </tbody>
+    {/each}
+  </table>
 </div>
 
 <style>
-  .keys { position: fixed; inset: auto; width: min(26rem, calc(100vw - 16px)); margin: 0; padding: var(--space-sm) var(--space-md) var(--space-md); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-muted); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); }
-  h2 { font-size: var(--text-md); color: var(--color-ink); }
-  h3 { margin-top: var(--space-sm); font-size: var(--text-sm); color: var(--color-ink); letter-spacing: 0; }
-  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2xs) var(--space-md); margin: var(--space-2xs) 0 0; }
-  dt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); }
-  dd { margin: 0; align-self: center; line-height: 1.35; }
-  kbd { min-width: 1.6em; padding: 0 var(--space-2xs); border: 1px solid var(--color-rule-2); border-radius: 3px; background: var(--color-paper); color: var(--color-ink); font: 400 var(--text-xs)/1.6 var(--font-body); text-align: center; white-space: nowrap; }
-  .or { color: var(--color-muted); font-size: var(--text-xs); }
+  .keys { position: fixed; inset: auto; width: 30rem; max-width: calc(100% - 16px); margin: 0; padding: var(--space-sm) var(--space-md) var(--space-md); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-muted); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); }
+  h2 { font-size: var(--text-md); color: var(--color-ink); text-wrap: balance; }
+  table { width: 100%; border-collapse: collapse; }
+  th { padding: var(--space-sm) 0 var(--space-2xs); color: var(--color-ink); font-weight: 400; text-align: left; }
+  tbody:first-child th { padding-top: var(--space-xs); }
+  td { padding: var(--space-2xs) 0; vertical-align: baseline; line-height: 1.35; }
+  /* The keys column is as wide as its widest row, so every description starts on the same line. */
+  .combo { width: 1%; padding-right: var(--space-lg); white-space: nowrap; }
+  tr + tr td { border-top: 1px solid var(--color-rule); }
+  .keys-of { display: inline-flex; gap: var(--space-2xs); }
+  kbd { display: inline-block; min-width: 1.7em; padding: 0 var(--space-2xs); border: 1px solid var(--color-rule-2); border-radius: 3px; background: var(--color-paper); color: var(--color-ink); font: 400 var(--text-xs)/1.7 var(--font-body); font-variant-numeric: tabular-nums; text-align: center; }
+  .or { margin: 0 var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
 </style>
