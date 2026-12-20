@@ -22,6 +22,15 @@ vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x -
 float soft(float a, float b, float k) { if (k <= 0.) return 0.; float h = max(k - abs(a - b), 0.) / k; return h * h * k * .25; }
 // Distance to a corner from how far a point is beyond each of its two sides.
 float corner(vec2 q) { return length(max(q, 0.)) + min(max(q.x, q.y), 0.); }
+// The same for the eight corners of a box, see _outside() in src/benchysdf/shapes.py.
+float beyond(vec3 q) { return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.); }
+float toSegment(vec3 p, vec3 a, vec3 b) { vec3 e = b - a, q = p - a; return length(q - e * clamp(dot(q, e) / dot(e, e), 0., 1.)); }
+// Unsigned distance to the triangle abc: to its plane when inward of all three edges, else to the nearest edge.
+float toTriangle(vec3 p, vec3 a, vec3 b, vec3 c) {
+  vec3 n = cross(b - a, c - a);
+  bool over = dot(p - a, cross(n, b - a)) >= 0. && dot(p - b, cross(n, c - b)) >= 0. && dot(p - c, cross(n, a - c)) >= 0.;
+  return over ? abs(dot(p - a, n)) / length(n) : min(toSegment(p, a, b), min(toSegment(p, b, c), toSegment(p, c, a)));
+}
 // The axis (0, 1 or 2) becomes z.
 vec3 axial(vec3 p, float axis) { return axis == 0. ? p.yzx : axis == 1. ? p.zxy : p; }
 

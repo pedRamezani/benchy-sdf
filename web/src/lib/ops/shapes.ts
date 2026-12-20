@@ -1,5 +1,6 @@
 /** Shapes with a formula, the alternative to the boat as a start. */
 import { type Box, type NumberParam, type ShapeDef, type Values, type ValuesOf, type Vec3 } from './types';
+import { solid, solidGlsl } from './solids';
 import { AXES, type Axis, num, pick, shape, tidy } from './util';
 
 export const pointing = pick('axis', 'Points along', AXES, 'z');
@@ -30,6 +31,18 @@ export const SHAPES: Record<string, ShapeDef> = {
     glsl: (u) => `float r = ${u(3)}; vec3 q = abs(p) - vec3(${u(0)}, ${u(1)}, ${u(2)}) + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r;`,
     box: (v) => about([v.dx / 2, v.dy / 2, v.dz / 2])
   }),
+  frame: shape({
+    label: 'Box frame',
+    params: [num('dx', 'Length', 2, 120, 0.5, 40), num('dy', 'Width', 2, 120, 0.5, 40), num('dz', 'Height', 2, 120, 0.5, 40), num('bar', 'Bar', 0.2, 20, 0.1, 3)],
+    fit: (v) => ({ ...v, bar: Math.min(v.bar, tidy(Math.min(v.dx, v.dy, v.dz) * 0.45)) }),
+    python: (v) => `frame((${v.dx}, ${v.dy}, ${v.dz}), ${v.bar})`,
+    uniforms: (v) => [v.dx / 2, v.dy / 2, v.dz / 2, v.bar],
+    // Outside, the nearest of the bars along x, y and z; inside, the nearest empty space: beyond the box or in a hole through it.
+    glsl: (u) => `float b = ${u(3)}; vec3 e = abs(p) - vec3(${u(0)}, ${u(1)}, ${u(2)}), i = abs(e + b * .5) - b * .5;
+      float d = min(beyond(vec3(e.x, i.yz)), min(beyond(vec3(i.x, e.y, i.z)), beyond(vec3(i.xy, e.z))));
+      return d > 0. ? d : max(beyond(e), -min(corner(e.yz + b), min(corner(e.zx + b), corner(e.xy + b))));`,
+    box: (v) => about([v.dx / 2, v.dy / 2, v.dz / 2])
+  }),
   sphere: shape({
     label: 'Sphere', params: [num('radius', 'Radius', 0.5, 60, 0.5, 10)],
     python: (v) => `sphere(${v.radius})`,
@@ -37,18 +50,106 @@ export const SHAPES: Record<string, ShapeDef> = {
     glsl: (u) => `return length(p) - ${u(0)};`,
     box: (v) => about([v.radius, v.radius, v.radius])
   }),
-  cylinder: turned('Cylinder', [num('radius', 'Radius', 0.5, 60, 0.1, 6), num('height', 'Height', 0.5, 150, 0.5, 60)], (v) => v.radius, (v) => v.height / 2,
-    (u) => `return corner(vec2(q.x - ${u(0)}, abs(q.y) - ${u(1)} * .5));`, 'cylinder'),
+  sector: turned('Sector', [num('radius', 'Radius', 0.5, 60, 0.5, 20), num('angle', 'Opening', 1, 359, 1, 60, '°')],
+    (v) => (v.angle > 180 ? v.radius : v.radius * Math.sin((v.angle * Math.PI) / 360)), (v) => (v.radius - Math.min(0, v.radius * Math.cos((v.angle * Math.PI) / 360))) / 2,
+    // The part of a ball within an angle of its axis. x is from the tip, which sits below the middle of the box.
+    (u) => `float R = ${u(0)}, a = radians(${u(1)}) * .5, c = cos(a), s = sin(a), tip = (min(0., R * c) + R) * .5;
+      vec2 x = vec2(q.x, q.y + tip), rim = R * vec2(s, c); bool within = c * x.x - s * x.y <= 0.;
+      float ball = length(x), d = min(within ? abs(ball - R) : length(x - rim), length(x - rim * clamp(dot(x, rim) / (R * R), 0., 1.)));
+      return within && ball < R ? -d : d;`, 'sector'),
+  cylinder: shape({
+    label: 'Cylinder',
+    params: [num('radius', 'Radius', 0.5, 60, 0.1, 6), num('height', 'Height', 0.5, 150, 0.5, 60), pointing, num('rounding', 'Rounding', 0, 30, 0.1, 0)],
+    fit: (v) => ({ ...v, rounding: Math.min(v.rounding, v.radius, v.height / 2) }),
+    python: (v) => `cylinder(${v.radius}, ${v.height}${v.axis === 'z' ? '' : `, axis="${v.axis}"`}${v.rounding ? `, rounding=${v.rounding}` : ''})`,
+    uniforms: (v) => [AXES.indexOf(v.axis), v.radius, v.height, v.rounding],
+    glsl: (u) => `vec3 w = axial(p, ${u(0)}); float k = ${u(3)}; return corner(vec2(length(w.xy) - ${u(1)} + k, abs(w.z) - ${u(2)} * .5 + k)) - k;`,
+    box: (v) => about(AXES.map((a) => (a === v.axis ? v.height / 2 : v.radius)))
+  }),
   capsule: turned('Capsule', [num('radius', 'Radius', 0.5, 40, 0.1, 6), num('height', 'Height', 1, 150, 0.5, 40)], (v) => v.radius, (v) => Math.max(v.height / 2, v.radius),
     (u) => `return length(vec2(q.x, max(abs(q.y) - max(${u(1)} * .5 - ${u(0)}, 0.), 0.))) - ${u(0)};`, 'capsule'),
   cone: turned('Cone', [num('bottom', 'Bottom radius', 0, 60, 0.1, 12), num('top', 'Top radius', 0, 60, 0.1, 0), num('height', 'Height', 0.5, 120, 0.5, 30)], (v) => Math.max(v.bottom, v.top), (v) => v.height / 2,
     (u) => `float h = ${u(2)} * .5; vec2 s = vec2(${u(1)} - ${u(0)}, ${u(2)}), tip = vec2(${u(1)}, h);
       vec2 a = vec2(q.x - min(q.x, q.y < 0. ? ${u(0)} : ${u(1)}), abs(q.y) - h), b = q - tip + s * clamp(dot(tip - q, s) / dot(s, s), 0., 1.);
       return (b.x < 0. && a.y < 0. ? -1. : 1.) * sqrt(min(dot(a, a), dot(b, b)));`, 'cone', (v) => (v.bottom || v.top ? v : { ...v, bottom: v.height / 10 })),
+  round_cone: turned('Round cone', [num('bottom', 'Bottom radius', 0.5, 60, 0.1, 10), num('top', 'Top radius', 0.5, 60, 0.1, 4), num('height', 'Height', 1, 150, 0.5, 40)], (v) => Math.max(v.bottom, v.top), (v) => v.height / 2,
+    // Two balls and the cone touching both, which leans by the sine s. t runs along its wall.
+    (u) => `float r = ${u(0)}, z = ${u(2)} * .5, a = r - z, b = z - ${u(1)}, s = (r - ${u(1)}) / (b - a), c = sqrt(1. - s * s), t = c * (q.y - a) - s * q.x;
+      return t < 0. ? length(vec2(q.x, q.y - a)) - r : t > c * (b - a) ? length(vec2(q.x, q.y - b)) - ${u(1)} : c * q.x + s * (q.y - a) - r;`,
+    'round_cone', (v) => ({ ...v, height: Math.max(v.height, tidy(2 * Math.max(v.bottom, v.top) + 0.5)) })),
   prism: turned('Prism', [num('sides', 'Sides', 3, 12, 1, 6, ''), num('radius', 'To each side', 0.5, 60, 0.05, 8), num('height', 'Height', 0.5, 150, 0.5, 20)], (v) => v.radius / Math.cos(Math.PI / v.sides), (v) => v.height / 2,
     (u) => `float n = 3.14159265 / ${u(0)}, t = mod((q.x == 0. ? 0. : atan(w.y, w.x)) + n, 2. * n) - n;
       float x = q.x * cos(t) - ${u(1)}, y = max(abs(q.x * sin(t)) - ${u(1)} * tan(n), 0.);
       return corner(vec2(x > 0. ? length(vec2(x, y)) : x, abs(q.y) - ${u(2)} * .5));`, 'prism', (v) => ({ ...v, sides: Math.round(v.sides) })),
-  torus: turned('Torus', [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4)], (v) => v.radius + v.tube, (v) => v.tube,
-    (u) => `return length(vec2(q.x - ${u(0)}, q.y)) - ${u(1)};`, 'torus', (v) => ({ ...v, tube: Math.min(v.tube, tidy(v.radius * 0.95)) }))
+  pyramid: turned('Pyramid', [num('base', 'Base', 1, 120, 0.5, 40), num('height', 'Height', 1, 120, 0.5, 30)], (v) => v.base / 2, (v) => v.height / 2,
+    // Folded so that only half of one side and a corner of the base are left. Inside, the nearer of their planes.
+    (u) => `float a = ${u(0)} * .5, z = ${u(1)} * .5; vec2 r = abs(w.xy); vec3 x = vec3(max(r.x, r.y), min(r.x, r.y), w.z);
+      float k = max((${u(1)} * x.x + a * x.z - a * z) / length(vec2(${u(1)}, a)), -z - x.z);
+      return k > 0. ? min(toTriangle(x, vec3(a, 0., -z), vec3(a, a, -z), vec3(0., 0., z)), toTriangle(x, vec3(0., 0., -z), vec3(a, a, -z), vec3(a, 0., -z))) : k;`, 'pyramid'),
+  octahedron: shape({
+    label: 'Octahedron', params: [num('radius', 'To each corner', 0.5, 80, 0.5, 20)],
+    python: (v) => `octahedron(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => `vec3 q = abs(p); float r = ${u(0)}, k = (q.x + q.y + q.z - r) * .57735027;
+      return k > 0. ? toTriangle(q, vec3(r, 0., 0.), vec3(0., r, 0.), vec3(0., 0., r)) : k;`,
+    box: (v) => about([v.radius, v.radius, v.radius])
+  }),
+  tetrahedron: shape({
+    label: 'Tetrahedron', params: [num('radius', 'To each corner', 0.5, 80, 0.5, 20)],
+    python: (v) => `tetrahedron(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => solidGlsl('tetrahedron', u(0)),
+    box: (v) => about(solid('tetrahedron').reach.map((x) => x * v.radius))
+  }),
+  dodecahedron: shape({
+    label: 'Dodecahedron', params: [num('radius', 'To each corner', 0.5, 80, 0.5, 20)],
+    python: (v) => `dodecahedron(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => solidGlsl('dodecahedron', u(0)),
+    box: (v) => about(solid('dodecahedron').reach.map((x) => x * v.radius))
+  }),
+  icosahedron: shape({
+    label: 'Icosahedron', params: [num('radius', 'To each corner', 0.5, 80, 0.5, 20)],
+    python: (v) => `icosahedron(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => solidGlsl('icosahedron', u(0)),
+    box: (v) => about(solid('icosahedron').reach.map((x) => x * v.radius))
+  }),
+  torus: shape({
+    label: 'Torus',
+    params: [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4), pointing, num('angle', 'Angle', 5, 360, 1, 360, '°')],
+    fit: (v) => {
+      const tube = Math.min(v.tube, tidy(v.radius * 0.95)), most = Math.floor(360 - (Math.asin(tube / v.radius) * 360) / Math.PI);
+      return { ...v, tube, angle: v.angle < 360 ? Math.min(v.angle, most) : 360 };
+    },
+    python: (v) => `torus(${v.radius}, ${v.tube}${v.axis === 'z' ? '' : `, axis="${v.axis}"`}${v.angle < 360 ? `, angle=${v.angle}` : ''})`,
+    uniforms: (v) => [AXES.indexOf(v.axis), v.radius, v.tube, v.angle],
+    // Below 360 degrees an arc centred on x, with round ends: past either end, the distance to that end.
+    glsl: (u) => `vec3 w = axial(p, ${u(0)}); float R = ${u(1)}, a = radians(${u(3)}) * .5; vec2 e = R * vec2(cos(a), sin(a)); float y = abs(w.y);
+      return (${u(3)} >= 360. || e.x * y - e.y * w.x <= 0. ? length(vec2(length(w.xy) - R, w.z)) : length(vec3(w.x - e.x, y - e.y, w.z))) - ${u(2)};`,
+    box: (v) => {
+      const k = AXES.indexOf(v.axis), a = (v.angle * Math.PI) / 360, R = v.radius, t = v.tube;
+      const lo = [a < Math.PI ? R * Math.cos(a) : -R, a < Math.PI / 2 ? -R * Math.sin(a) : -R, 0], hi = [R, a < Math.PI / 2 ? R * Math.sin(a) : R, 0];
+      const world = (l: number[], d: number) => [0, 1, 2].map((i) => l[(i - k + 2) % 3] + d) as Vec3;
+      return { lo: world(lo, -t), hi: world(hi, t) };
+    }
+  }),
+  link: shape({
+    label: 'Chain link',
+    params: [num('length', 'Length', 2, 150, 0.5, 50), num('radius', 'Radius', 1, 60, 0.5, 10), num('tube', 'Tube radius', 0.2, 30, 0.1, 3), pointing],
+    fit: (v) => {
+      const tube = Math.min(v.tube, tidy(v.radius * 0.95));
+      return { ...v, tube, length: Math.max(v.length, tidy(2 * (v.radius + tube))) };
+    },
+    python: (v) => `link(${v.length}, ${v.radius}, ${v.tube}${v.axis === 'z' ? '' : `, axis="${v.axis}"`})`,
+    uniforms: (v) => [AXES.indexOf(v.axis), v.length, v.radius, v.tube],
+    // A torus about z whose middle is drawn out along x.
+    glsl: (u) => `vec3 w = axial(p, ${u(0)}); float s = ${u(1)} * .5 - ${u(2)} - ${u(3)};
+      return length(vec2(length(vec2(max(abs(w.x) - s, 0.), w.y)) - ${u(2)}, w.z)) - ${u(3)};`,
+    // Long along the axis after its own: x for z, y for x, z for y.
+    box: (v) => {
+      const k = AXES.indexOf(v.axis);
+      return about([0, 1, 2].map((i) => (i === k ? v.tube : i === (k + 1) % 3 ? v.length / 2 : v.radius + v.tube)));
+    }
+  })
 };

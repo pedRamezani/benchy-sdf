@@ -8,18 +8,67 @@ import numpy as np
 import pytest
 from helpers import assert_true_sdf, cloud, on_surface
 
-from benchysdf import MeshSDF, box, capsule, cone, cylinder, prism, sphere, torus
+from benchysdf import (
+    MeshSDF,
+    box,
+    capsule,
+    cone,
+    cylinder,
+    dodecahedron,
+    frame,
+    icosahedron,
+    link,
+    octahedron,
+    prism,
+    pyramid,
+    round_cone,
+    sector,
+    sphere,
+    tetrahedron,
+    torus,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 pi, at = np.pi, (1, 2, 3)
+
+
+def _round_cone(r1: float, r2: float, height: float) -> float:
+    """Volume of two caps of balls and the cut cone between them."""
+    s = (r1 - r2) / (height - r1 - r2)
+    cap = lambda r, h: pi * h * h * (3 * r - h) / 3
+    a, b = r1 * np.sqrt(1 - s * s), r2 * np.sqrt(1 - s * s)
+    wall = (height - r1 - r2) + (r2 - r1) * s  # height of the cut cone
+    return cap(r1, r1 * (1 + s)) + pi * wall * (a * a + a * b + b * b) / 3 + cap(r2, r2 * (1 - s))
+
+
+def _rounded_cylinder(r: float, height: float, k: float) -> float:
+    """A cylinder less what rounding its two edges takes off, by Pappus."""
+    corner = k * k * (1 - pi / 4)
+    return pi * r * r * height - 2 * 2 * pi * ((r - k) * corner + k**3 / 6)
+
+
+def _edge(name: str, r: float) -> float:
+    """The edge of a regular solid whose corners are r from its centre."""
+    return (
+        r
+        * {
+            "tetrahedron": np.sqrt(8 / 3),
+            "icosahedron": 1 / np.sin(2 * pi / 5),
+            "dodecahedron": 4 / (np.sqrt(3) * (1 + np.sqrt(5))),
+        }[name]
+    )
+
+
 SHAPES = {  # with the volume and the size they must have
     "box": (box((4, 6, 8), at), 192, (4, 6, 8)),
     "cube": (box(5), 125, (5, 5, 5)),
     "round box": (box((4, 6, 8), at, rounding=1), 4 * 6 * 8 - (4 - pi) * (2 + 4 + 6) - (8 - 4 / 3 * pi), (4, 6, 8)),
     "sphere": (sphere(4, at), 4 / 3 * pi * 64, (8, 8, 8)),
     "cylinder": (cylinder(4, 6, "x", at), pi * 96, (6, 8, 8)),
+    "round cylinder": (cylinder(4, 6, "x", at, rounding=1.5), _rounded_cylinder(4, 6, 1.5), (6, 8, 8)),
+    "domed cylinder": (cylinder(3, 6, rounding=3), _rounded_cylinder(3, 6, 3), (6, 6, 6)),
     "capsule": (capsule(2, 10, "y", at), pi * 4 * 6 + 4 / 3 * pi * 8, (4, 10, 4)),
     "ball capsule": (capsule(2, 3), 4 / 3 * pi * 8, (4, 4, 4)),
     "cone": (cone(4, 0, 6, "y", at), pi * 32, (8, 6, 8)),
@@ -31,6 +80,22 @@ SHAPES = {  # with the volume and the size they must have
     ),
     "triangle": (prism(3, 2, 5, "x", at), 3 * 4 * np.tan(pi / 3) * 5, None),
     "torus": (torus(6, 2, "y", at), 2 * pi**2 * 24, (16, 4, 16)),
+    "frame": (frame((10, 12, 14), 2, at), 8 * 8 + 4 * 4 * (6 + 8 + 10), (10, 12, 14)),
+    "thin frame": (frame(20, 1), 8 + 12 * 18, (20, 20, 20)),
+    "round cone": (round_cone(4, 2, 14, "y", at), _round_cone(4, 2, 14), (8, 14, 8)),
+    "round cone, wide on top": (round_cone(1, 3, 10), _round_cone(3, 1, 10), (6, 6, 10)),
+    "link": (link(20, 5, 1.5, "x", at), pi * 1.5**2 * (2 * pi * 5 + 4 * 3.5), (3, 20, 13)),
+    "round link": (link(13, 5, 1.5), 2 * pi**2 * 5 * 1.5**2, (13, 13, 3)),
+    "octahedron": (octahedron(5, at), 4 / 3 * 125, (10, 10, 10)),
+    "pyramid": (pyramid(8, 6, "y", at), 64 * 6 / 3, (8, 6, 8)),
+    "arc of a torus": (torus(10, 2, "y", at, angle=90), pi * 4 * 10 * pi / 2 + 4 / 3 * pi * 8, None),
+    "torus with a gap": (torus(10, 3, angle=300), pi * 9 * 10 * 5 / 3 * pi + 4 / 3 * pi * 27, None),
+    "sector": (sector(10, 60, "x", at), 2 / 3 * pi * 1000 * (1 - np.cos(pi / 6)), None),
+    "half a ball": (sector(10, 180), 2 / 3 * pi * 1000, (20, 20, 10)),
+    "wide sector": (sector(10, 270), 2 / 3 * pi * 1000 * (1 + np.cos(pi / 4)), (20, 20, 10 + 10 * np.cos(pi / 4))),
+    "tetrahedron": (tetrahedron(5, at), _edge("tetrahedron", 5) ** 3 / (6 * np.sqrt(2)), (10 / np.sqrt(3),) * 3),
+    "icosahedron": (icosahedron(5), 5 / 12 * (3 + 5**0.5) * _edge("icosahedron", 5) ** 3, None),
+    "dodecahedron": (dodecahedron(5, at), (15 + 7 * 5**0.5) / 4 * _edge("dodecahedron", 5) ** 3, None),
 }
 
 
@@ -87,6 +152,17 @@ def test_shapes_refuse_nonsense() -> None:
         lambda: cone(0, 0),
         lambda: prism(2),
         lambda: torus(2, 2),
+        lambda: cylinder(2, 3, rounding=1.6),
+        lambda: frame(4, 2),
+        lambda: round_cone(2, 1, 4),
+        lambda: link(10, 2, 2),
+        lambda: link(5, 2, 1),
+        lambda: octahedron(0),
+        lambda: pyramid(1, -1),
+        lambda: torus(5, 1, angle=400),
+        lambda: torus(5, 2, angle=340),
+        lambda: sector(5, 360),
+        lambda: dodecahedron(-2),
     ):
         with pytest.raises(ValueError, match=r"must be|needs"):
             make()
