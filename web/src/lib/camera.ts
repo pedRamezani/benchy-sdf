@@ -6,7 +6,7 @@ export interface View { eye: Vec3; right: Vec3; up: Vec3; back: Vec3 }
 /** The preview in CSS pixels. `covered` of them at the bottom are hidden, and the picture is centred in the rest. */
 export interface Frame { width: number; height: number; covered: number }
 
-/** Half the width of the picture at distance 1. The shader in shader.ts has the same number. */
+/** Half the width of the picture at distance 1. The view shader reads it too. */
 export const LENS = 0.35;
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

@@ -57,7 +57,7 @@ function halves(values: Int16Array, unit: number): Uint16Array {
 }
 
 /**
- * Weights for which a cubic spline passes through the given samples, see wide() in shader.ts. Without this it would
+ * Weights for which a cubic spline passes through the given samples, see wide() in shader/glsl.ts. Without this it would
  * round off every bend. Per line this solves (c[i - 1] + 4 c[i] + c[i + 1]) / 6 = s[i] between two ends that stay as they are.
  * That also makes sharp folds ripple, so from `near` to twice that far from the surface it gives way to the samples,
  * which round a fold by a few hundredths of a mm instead.

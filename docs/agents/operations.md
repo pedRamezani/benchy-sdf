@@ -3,13 +3,13 @@
 An operation shown in the app exists twice: a method in one of the mixins in `src/benchysdf/ops/` and an entry in `web/src/lib/ops/operations/`, in the file of its group (controls, printed Python, GLSL, bounding box). A shared fixture keeps them equal.
 
 1. Write the Python method and its test ([python.md](python.md)).
-2. Add the entry to the table of its group in `web/src/lib/ops/operations/`; `OPS` joins them in menu order:
+2. Add the entry, wrapped in `op({...})`, to the table of its group in `web/src/lib/ops/operations/`; `OPS` joins them in menu order. `op()` types the values each function gets from `params`:
    - `glsl` maps the point back through the operation, calls `f`, then multiplies by the smallest factor by which the map can shorten a distance. `shear()` gives that factor for twists and slopes.
    - `map` says where a point of the shape goes, the opposite direction of `glsl`. The bounding box and the dots in the preview follow from it. Leave it out if the operation moves nothing, and add `box` if a tighter box is known.
    - Set `distorts` if the returned values are no longer mm, and `needsDistance` if the operation reads its input as mm.
    - If the Python default depends on the shape's bounds (`span`, `center`), print it explicitly. The app only estimates bounds, so relying on the default would give a different shape.
    - An operation along a curve returns its points from `path`; the GLSL reads them with `along(row, ...)` or `spot(row, t)`. `path.ts` must match `src/benchysdf/path.py`.
-   - If something about it is easier to set by pointing (a plane, a path, a radius), add an entry to `GUIDES` in `web/src/lib/handles.ts`: what to draw, and dots with the values they set. Set `removes` if it throws part of the shape away, so the preview shows that part see-through while it is open.
+   - If something about it is easier to set by pointing (a plane, a path, a radius), add an entry to `GUIDES` in `web/src/lib/handles/guides.ts`: what to draw, and dots with the values they set. Set `removes` if it throws part of the shape away, so the preview shows that part see-through while it is open.
 3. Add `{"name", "ops", "code"}` to `web/tests/fixtures.json`, with `code` being the lines the app should print. Each entry of `ops` is `[id, values]`, plus for an operation that joins a list with the second shape: `[[shape, values], ...its ops]`. To start from a shape, give `source` (`[shape, values]`) and `start` (its printed line). An optional `"model"` picks a variant.
 4. Run `make fixtures`, then `make web-test`.
 
