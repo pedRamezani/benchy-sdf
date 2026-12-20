@@ -36,7 +36,7 @@ export function reach(show: (v: Vec3) => Dot, from: Vec3, free: number[], to: Do
     const now = show(v), r: Dot = [to[0] - now[0], to[1] - now[1]], s = slopes(show, v, h);
     const [a, b] = free.map((k) => s[k]);
     let by: number[];
-    if (b) {
+    if (free.length > 1) {
       const det = a[0] * b[1] - a[1] * b[0];
       if (Math.abs(det) < 1e-6) break;
       by = [(r[0] * b[1] - r[1] * b[0]) / det, (a[0] * r[1] - a[1] * r[0]) / det];

@@ -3,7 +3,7 @@ import { OPS } from './operations';
 import { params } from './params';
 import { SHAPES } from './shapes';
 import { type Box, type Op, type Pipe, type Source, type Values, type Vec3 } from './types';
-import { tidy, warp } from './util';
+import { entry, tidy, warp } from './util';
 
 export const GROUPS = ['Combine', 'Deform', 'Offset', 'Cut and fold', 'Place'] as const;
 /** Operations in one shape, with those of nested ones. Each takes a place among the uniforms, as does each source. */
@@ -14,7 +14,7 @@ export const count = (pipe: Pipe): number => pipe.ops.reduce((n, op) => n + 1 + 
 export const snap = (x: number, step: number) => tidy(Math.round(x / step) * step) || 0;
 export const defaults = (id: string, unit: number): Values => Object.fromEntries(params(id, unit).map((p) => [p.key, p.value]));
 /** A source with its default size. */
-export const shape = (id: string, values: Values = {}, unit = 1): Source => (SHAPES[id] ? { id, values: { ...defaults(id, unit), ...values } } : { id: 'model', values: {} });
+export const shape = (id: string, values: Values = {}, unit = 1): Source => (entry(SHAPES, id) ? { id, values: { ...defaults(id, unit), ...values } } : { id: 'model', values: {} });
 /** A Move operation, or none if it would not move anything. */
 export const moved = (at: Vec3, unit = 1): Op[] => {
   const [x, y, z] = at.map((v) => snap(v, 0.5 * unit));
@@ -39,7 +39,7 @@ export const measures = ({ id, values }: Op): boolean => { const { needsDistance
 
 /** Walks a pipe and everything nested in it once. `base` is the box of the measured model. Switched-off operations change nothing. */
 export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { slot: 0 }): Plan {
-  const source = { id, values: SHAPES[id]?.fit?.(values) ?? values }, slot = next.slot++, start = source.id === 'model' ? base : SHAPES[source.id].box(source.values);
+  const source = { id, values: entry(SHAPES, id)?.fit?.(values) ?? values }, slot = next.slot++, start = source.id === 'model' ? base : SHAPES[source.id].box(source.values);
   let box = start, dirty = false;
   const stages = ops.map((op): Stage => {
     const def = OPS[op.id], slot = next.slot++, before = box, other = op.other && plan(base, op.other, next);

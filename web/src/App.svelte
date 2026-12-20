@@ -30,7 +30,7 @@
   // The line of code that is open for editing, which is also what has arms in the preview.
   let selected = $state<Op | Source>();
   let turn = $state(false);
-  const placeable = $derived.by(() => { const all = places(base, pipe); return !!all[opened(all, selected)]?.placed; });
+  const placeable = $derived.by(() => { const all = places(base, pipe), i = opened(all, selected); return i >= 0 && all[i].placed; });
   let slice = $state<Slice>({ on: false, axis: 1, at: 0 });
   let failed = $state('');
   let busy = $state(0);
@@ -56,7 +56,7 @@
     void begin();
     const lost = (e: Event) => { e.preventDefault(); fail('the browser took the GPU away'); renderer = undefined; };
     canvas!.addEventListener('webglcontextlost', lost);
-    canvas!.addEventListener('webglcontextrestored', begin);
+    canvas!.addEventListener('webglcontextrestored', () => void begin());
   });
 
   // On an upright screen the boat fills it and the operations sit in a sheet that pulls up from the bottom.
@@ -130,7 +130,7 @@
     opening = 0; note = ''; unclosed = undefined; wrapping = wrap;
     try {
       const got = await open(file, matchMedia('(pointer: coarse)').matches, (t) => (opening = t), wrap);
-      if (!own) parked = { model, ...($state.snapshot(pipe) as Pipe) };
+      if (!own) parked = { model, ...($state.snapshot(pipe)) };
       renderer.load(got.data);
       own = got; pipe = bare(); history.clear(); slice = { ...slice, at: 0 };
       const { info, seconds } = got, size = info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))).join(' × ');
@@ -167,7 +167,7 @@
     if (!renderer || busy) return;
     busy = 0.01; note = '';
     try {
-      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe) as Pipe, detail * unit, (t) => (busy = Math.max(0.01, t)));
+      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, (t) => (busy = Math.max(0.01, t)));
       if (!stats.triangles) throw new Error('nothing is left of the shape');
       await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
       note = summary(stats);

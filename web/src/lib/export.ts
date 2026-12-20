@@ -16,7 +16,7 @@ const PLA = 1.24;
 export async function meshed(renderer: Renderer, model: Model, shape: Pipe, voxel: number, progress: (t: number) => void): Promise<{ file: ArrayBuffer; stats: Stats }> {
   const w = new MeshWorker();
   const ask = <T,>(message: Ask, transfer: Transferable[]) => new Promise<T>((ok, no) => {
-    w.onmessage = (e) => (e.data.error ? no(new Error(e.data.error)) : ok(e.data));
+    w.onmessage = ({ data }: MessageEvent<T & { error?: string }>) => (data.error ? no(new Error(data.error)) : ok(data));
     w.onerror = (e) => no(new Error(e.message));
     w.postMessage(message, transfer);
   });

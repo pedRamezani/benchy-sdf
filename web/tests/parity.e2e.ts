@@ -2,12 +2,12 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import * as defs from '../src/lib/ops';
-import { build } from './build';
+import { build, type Fixture } from './build';
 import { opening } from './e2e';
 
 opening();
 
-const fixtures = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8'));
+const fixtures = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8')) as Fixture[];
 
 // Points of the Python result in the soft seam of the test below, at least 2 mm from both the hull and the ball:
 // benchy().follow([...]).union(sphere(10).translate(1, 0, 35), smooth=18.3), meshed at 0.3 mm.
@@ -18,9 +18,9 @@ test('the shader draws the same shapes as Python', async ({ page }) => {
   for (const { name, model = 'original', surface, inside, outside, ...f } of fixtures) {
     const pipe = build(f);
     const [on, i, o] = await page.evaluate(([model, pipe, ...sets]) => {
-      (window as any).benchy.renderer.use(model);
-      return sets.map((s: number[]) => Array.from((window as any).benchy.renderer.sample(pipe, s) as Float32Array));
-    }, [model, pipe, surface, inside, outside] as any[]);
+      window.benchy!.renderer.use(model);
+      return sets.map((s) => Array.from(window.benchy!.renderer.sample(pipe, s)));
+    }, [model, pipe, surface, inside, outside] as const);
     // Right after a deformation sharp edges are a little off (the app says so), so one point in a hundred may be.
     const rough = defs.plan({ lo: [-29, -15, 0], hi: [31, 15, 48] }, pipe).stages.some((s) => s.rough.some(Boolean));
     const sorted = on.map(Math.abs).sort((a: number, b: number) => a - b), worst = sorted[Math.ceil(on.length * (rough ? 0.99 : 1)) - 1], mean = on.reduce((s: number, x: number) => s + Math.abs(x), 0) / on.length;
@@ -35,6 +35,6 @@ test('the shader draws the same shapes as Python', async ({ page }) => {
 test('a wide seam on a bent boat is as smooth as the shape Python makes', async ({ page }) => {
   // Points of the Python result where the seam runs up to 18 mm away from the hull: the preview once had steps and a lid there.
   const pipe = build({ ops: [['follow', { y1: 3, y2: -3, y3: 0, z1: 0, z2: 0, z3: 0 }], ['union', { smooth: 18.3 }, [['sphere', { radius: 10 }], ['translate', { x: 1, y: 0, z: 35 }]]]] });
-  const far = await page.evaluate(([pipe, points]) => Array.from((window as any).benchy.renderer.sample(pipe, points) as Float32Array), [pipe, SEAM] as any[]);
+  const far = await page.evaluate(([pipe, points]) => Array.from(window.benchy!.renderer.sample(pipe, points)), [pipe, SEAM] as const);
   expect(Math.max(...far.map(Math.abs))).toBeLessThan(0.25);
 });

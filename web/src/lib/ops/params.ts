@@ -2,9 +2,9 @@
 import { OPS } from './operations';
 import { SHAPES } from './shapes';
 import { type Param, type Pipe, type Values } from './types';
-import { factor, isNumber, tidy } from './util';
+import { entry, factor, isNumber, tidy } from './util';
 
-export const controls = (id: string): readonly Param[] => (OPS[id] ?? SHAPES[id])?.params ?? [];
+export const controls = (id: string): readonly Param[] => (entry(OPS, id) ?? entry(SHAPES, id))?.params ?? [];
 /** The controls of an operation or shape for a model of that size. */
 export const params = (id: string, unit = 1): Param[] => controls(id).map((p) => {
   const f = factor(p, unit);

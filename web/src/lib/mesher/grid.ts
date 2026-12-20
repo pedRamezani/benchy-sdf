@@ -10,9 +10,9 @@ export interface Mesh { positions: Float32Array; triangles: Uint32Array }
  */
 export interface Lattice {
   dim: Vec3; start: Vec3; voxel: number;
-  at(x: number, y: number, z: number): number;
+  at: (x: number, y: number, z: number) => number;
   /** Calls back with every node whose value is known, its value and those of the next nodes along x, y and z (NaN past the end). */
-  each(visit: (x: number, y: number, z: number, v: number, vx: number, vy: number, vz: number) => void): void;
+  each: (visit: (x: number, y: number, z: number, v: number, vx: number, vy: number, vz: number) => void) => void;
 }
 
 export const away = (v: number, eps: number) => (Math.abs(v) < eps ? (v < 0 || Object.is(v, -0) ? -eps : eps) : v);

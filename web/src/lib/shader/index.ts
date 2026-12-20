@@ -62,7 +62,7 @@ export function uniforms(p: Plan): Float32Array {
 
 /** RGBA texels for the `paths` texture, NODES wide and three rows per slot, or nothing if no operation has a curve. */
 export function paths(p: Plan): Float32Array | undefined {
-  const curved = all(p).filter((s) => OPS[s.op.id].path);
+  const curved = all(p).filter((s) => OPS[s.op.id].path !== undefined);
   if (!curved.length) return;
   const out = new Float32Array(NODES * MAX_SLOTS * 3 * 4);
   for (const { op, slot, before } of curved) {

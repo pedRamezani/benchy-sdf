@@ -4,24 +4,28 @@ import { guides, lockTo, opAt, places, put, settle, type Stance, stance, type Tu
 import { type Axis, type Box, count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
-import { build } from './build';
-import fixtures from './fixtures.json';
+import { build, type Fixture } from './build';
+import json from './fixtures.json';
 
+const fixtures = json as Fixture[];
+
+/** Matches a number to so many decimals (vitest types its matchers as any). */
+const close = (x: number, digits: number): unknown => expect.closeTo(x, digits);
 const base: Box = { lo: [-29.176499, -15.502432, 0], hi: [30.825824, 15.50241, 48] };
 const boat = (...ops: Op[]): Pipe => ({ source: MODEL, ops });
 
-test.each(fixtures)('prints the Python that was verified: $name', (f: any) => {
+test.each(fixtures)('prints the Python that was verified: $name', (f) => {
   expect(lines(base, build(f)).join('\n')).toBe([f.start ?? 'benchy()', ...f.code].join('\n'));
 });
 
 test('every operation and shape has a parity fixture', () => {
-  const covered = new Set(fixtures.flatMap((f: any) => [f.source?.[0], ...f.ops.map((o: any) => o[0])]).filter(Boolean));
+  const covered = new Set(fixtures.flatMap((f) => [f.source?.[0], ...f.ops.map((o) => o[0])]).filter(Boolean));
   expect([...covered].sort()).toEqual([...Object.keys(OPS), ...Object.keys(SHAPES)].sort());
 });
 
-test.each(fixtures)('bounding box contains the shape: $name', (f: any) => {
+test.each(fixtures)('bounding box contains the shape: $name', (f) => {
   const { box } = plan(base, build(f)), { surface } = f;
-  surface.forEach((x: number, i: number) => {
+  surface.forEach((x, i) => {
     expect(x).toBeGreaterThanOrEqual(box.lo[i % 3] - 0.02);
     expect(x).toBeLessThanOrEqual(box.hi[i % 3] + 0.02);
   });
@@ -190,13 +194,13 @@ test('an open Cut or Mirror half shows its plane', () => {
 test('an open path shows where it runs, with a point that can be dragged for each set of values', () => {
   const sweep = create('sweep', {}), g = guides(base, boat(sweep), sweep), mid = base.lo.map((x: number, i: number) => (x + base.hi[i]) / 2);
   expect(g.curves).toHaveLength(1);
-  expect(g.curves[0][0].map((x, i) => x - mid[i])).toEqual([0, 0, 0].map((x) => expect.closeTo(x, 6)));
+  expect(g.curves[0][0].map((x, i) => x - mid[i])).toEqual([0, 0, 0].map((x) => close(x, 6)));
   expect(g.knobs.map((k) => k.keys)).toEqual([['vx', 'vy', 'vz'], ['x', 'y', 'z']]);
-  expect(g.knobs[1].at.map((x, i) => x - mid[i])).toEqual([40, 0, 15].map((x) => expect.closeTo(x, 6)));
+  expect(g.knobs[1].at.map((x, i) => x - mid[i])).toEqual([40, 0, 15].map((x) => close(x, 6)));
   // The points of Follow sit on its path and only move across the length.
   const follow = create('follow', {}), f = guides(base, boat(follow), follow), end = f.curves[0].at(-1)!;
   expect(f.knobs.map((k) => k.keys[0])).toEqual([undefined, undefined, undefined]);
-  expect(f.knobs[2].at).toEqual(end.map((x) => expect.closeTo(x, 4)));
+  expect(f.knobs[2].at).toEqual(end.map((x) => close(x, 4)));
   expect(opAt(boat(follow), f.trail)).toBe(follow);
 });
 
@@ -217,7 +221,7 @@ test('planes have dots that move them: Cut and Mirror half along their axis, Elo
   expect(knobs[0].at[0]).toBe(7);
   const op = create('elongate', { x: 20, cx: -10 }), e = guides(base, boat(op), op), mid = (base.lo[0] + base.hi[0]) / 2;
   expect(e.knobs.map((k) => k.keys[0])).toEqual(['cx', 'x', 'x']);
-  expect(e.knobs.map((k) => k.at[0])).toEqual([-10, -20, 0].map((d) => expect.closeTo(Math.round(mid * 100) / 100 + d, 6)));
+  expect(e.knobs.map((k) => k.at[0])).toEqual([-10, -20, 0].map((d) => close(Math.round(mid * 100) / 100 + d, 6)));
 });
 
 test('Twist shows the line it turns about, Dish also the rings where its lift starts and is complete', () => {

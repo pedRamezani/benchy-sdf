@@ -12,7 +12,8 @@ const GRIDS = 6, SPARE = GRIDS + MAX_GRIDS;
 
 export class Renderer {
   private gl: WebGL2RenderingContext;
-  private key = '';
+  /** The field source the view shader was built from. */
+  key = '';
   private view?: Program;
   private sampler?: Program;
   private samplerKey = '';
@@ -96,7 +97,7 @@ export class Renderer {
   private feed(at: Program['at'], p: Plan) {
     const gl = this.gl, curves = paths(p);
     gl.uniform4fv(at.u, uniforms(p));
-    for (let i = 0; i < MAX_GRIDS; i++) if (at[`far${i}`] !== undefined) { gl.uniform1i(at[`far${i}`], GRIDS + i); gl.uniform4fv(at[`at${i}`], this.measured[i].at); }
+    for (let i = 0; i < MAX_GRIDS; i++) if (`far${i}` in at) { gl.uniform1i(at[`far${i}`], GRIDS + i); gl.uniform4fv(at[`at${i}`], this.measured[i].at); }
     if (!curves) return;
     gl.activeTexture(gl.TEXTURE5);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NODES, MAX_SLOTS * 3, gl.RGBA, gl.FLOAT, curves);

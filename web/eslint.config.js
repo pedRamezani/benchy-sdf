@@ -7,26 +7,15 @@ import ts from 'typescript-eslint';
 import svelteConfig from './svelte.config.js';
 
 export default ts.config(
-  { ignores: ['dist', 'viewer.html', 'test-results', 'playwright-report', 'src/lib/mesher/*.wasm'] },
+  { ignores: ['dist', 'viewer.html', 'test-results', 'playwright-report'] },
   js.configs.recommended,
   ...ts.configs.strictTypeChecked,
   ...svelte.configs.recommended,
   {
     languageOptions: {
-      globals: { ...globals.browser, ...globals.node },
-      parserOptions: {
-        projectService: true,
-        extraFileExtensions: ['.svelte'],
-        parser: ts.parser,
-        svelteConfig
-      }
-    }
-  },
-  {
-    files: ['**/*.svelte', '**/*.svelte.ts'],
-    languageOptions: { parserOptions: { parser: ts.parser } }
-  },
-  {
+      globals: globals.browser,
+      parserOptions: { projectService: true, extraFileExtensions: ['.svelte'], parser: ts.parser, svelteConfig }
+    },
     rules: {
       // Numbers go into template strings all the time: shader source, Python, CSS.
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
@@ -39,7 +28,24 @@ export default ts.config(
     }
   },
   {
-    files: ['*.js', '*.ts', 'scripts/**', 'tests/**'],
-    rules: { 'svelte/no-navigation-without-resolve': 'off' }
+    files: ['**/*.svelte', '**/*.svelte.ts'],
+    languageOptions: { parserOptions: { parser: ts.parser } }
+  },
+  {
+    // In markup the parser loses the types of generic components and of `<script module>` exports, so correct code
+    // reads as `any`. svelte-check checks those types.
+    files: ['**/*.svelte'],
+    rules: Object.fromEntries(['assignment', 'argument', 'call', 'member-access', 'return'].map((r) => [`@typescript-eslint/no-unsafe-${r}`, 'off']))
+  },
+  {
+    // Tests and tools run in Node too.
+    files: ['tests/**', '*.ts'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } }
+  },
+  {
+    // Config files and scripts, outside the app's tsconfig.
+    files: ['*.js', 'scripts/**'],
+    ...ts.configs.disableTypeChecked,
+    languageOptions: { ...ts.configs.disableTypeChecked.languageOptions, globals: globals.node }
   }
 );

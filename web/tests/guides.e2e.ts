@@ -7,13 +7,13 @@ opening();
 async function open(page: Page, ops: unknown[], line: RegExp) {
   await page.goto('/#' + encodeURIComponent(JSON.stringify(ops)));
   await page.reload();
-  await page.waitForFunction(() => (window as any).benchy);
+  await page.waitForFunction(() => window.benchy);
   await page.getByRole('button', { name: line }).click();
 }
 const middle = async (page: Page, selector: string) => { const b = (await page.locator(selector).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
 const value = async (page: Page, label: string) => Number(await page.getByLabel(`${label}, exact value`).inputValue());
 /** The shader source the preview draws with. */
-const source = (page: Page) => page.evaluate(() => (window as any).benchy.renderer.key as string);
+const source = (page: Page) => page.evaluate(() => window.benchy!.renderer.key);
 
 test('an open Cut shows its plane and, see-through, what it throws away; both go when the line closes', async ({ page }) => {
   await open(page, [['cut', { axis: 'z', at: 15.7, keep: 'below' }]], /^Cut: /);

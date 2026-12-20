@@ -50,7 +50,7 @@ export function contour({ dim: [nx, ny], start, voxel, at }: Lattice, edges: Uin
     }
     if (!(cellMasks[0] & 1)) sides[i] |= 16; // the edge starts outside: the quad faces the other way
   }
-  const pos: number[] = new Array(cell.size * 3);
+  const pos = new Array<number>(cell.size * 3);
   for (const [c, id] of cell.entries()) {
     const o = id * 13, s = sums.data.subarray(o, o + 13), k = s[12], mass = [s[9] / k, s[10] / k, s[11] / k];
     const A = [s[0], s[1], s[2], s[1], s[3], s[4], s[2], s[4], s[5]];

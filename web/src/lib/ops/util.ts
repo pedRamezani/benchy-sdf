@@ -21,6 +21,8 @@ export function unitFor(b: Box): number {
 export const tidy = (x: number) => Number(x.toPrecision(9));
 export const factor = (p: Param, unit: number) => (!isNumber(p) ? 1 : p.unit === ' mm' ? unit : p.unit === '°/mm' ? 1 / unit : 1);
 export const isNumber = (p: Param): p is NumberParam => 'min' in p;
+/** The entry of a table under a name that may not be in it, such as one read from a link. */
+export const entry = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 export const AXES = ['x', 'y', 'z'] as const;
 export type Axis = (typeof AXES)[number];
 export const r2 = (x: number) => Math.round(x * 100) / 100;

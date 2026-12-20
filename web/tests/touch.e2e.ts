@@ -38,18 +38,19 @@ test.describe('with a finger', () => {
   test('arms and rings follow to the end of the drag', async ({ page }) => {
     await page.goto('/#' + encodeURIComponent(JSON.stringify([['union', {}, 1, [['sphere', { radius: 8 }], ['translate', { x: 0, y: 0, z: 30 }]]]])));
     await page.reload();
-    await page.waitForFunction(() => (window as any).benchy);
+    await page.waitForFunction(() => window.benchy);
     const touch = await page.context().newCDPSession(page);
     const drag = async (sel: string, dx: number, dy: number) => {
-      const b = (await page.locator(sel).boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, send = (type: any, k?: number) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: k === undefined ? [] : [{ x: x + dx * k, y: y + dy * k }] });
+      const b = (await page.locator(sel).boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2, send = (type: 'touchStart' | 'touchMove' | 'touchEnd', k?: number) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: k === undefined ? [] : [{ x: x + dx * k, y: y + dy * k }] });
       await send('touchStart', 0);
       for (let i = 1; i <= 10; i++) { await send('touchMove', i / 10); await page.waitForTimeout(20); }
       await send('touchEnd');
     };
-    const shape = () => JSON.parse(decodeURIComponent(new URL(page.url()).hash.slice(1)))[0][3];
+    /** The ops of the shape placed with the first one, from the link: [id, values] each. */
+    const shape = () => (JSON.parse(decodeURIComponent(new URL(page.url()).hash.slice(1))) as [string, Record<string, number>][][][])[0][3];
     await page.getByRole('button', { name: 'Place Sphere' }).tap();
     await drag('[data-arm=z] .tip', 0, -90);
-    await expect.poll(() => shape().at(-1)[1].z).toBeGreaterThan(40);
+    await expect.poll(() => shape().at(-1)![1].z).toBeGreaterThan(40);
     await page.getByRole('button', { name: 'Turn', exact: true }).tap();
     await page.waitForTimeout(400);
     await drag('[data-ring=z] text', 70, -10);
@@ -59,7 +60,7 @@ test.describe('with a finger', () => {
   test('every number field goes to the same spot above the keyboard', async ({ page }) => {
     await page.goto('/#' + encodeURIComponent(JSON.stringify([['follow', {}, 1]])));
     await page.reload();
-    await page.waitForFunction(() => (window as any).benchy);
+    await page.waitForFunction(() => window.benchy);
     await page.getByRole('button', { name: 'Operations' }).click();
     await page.waitForTimeout(400);
     await page.getByRole('button', { name: /^Follow a path: / }).tap();

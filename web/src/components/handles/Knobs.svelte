@@ -5,6 +5,7 @@
   import { ARM, armsOf, longest, SHORTEST, snap, START, turns } from '../../lib/handles/screen';
   import { heat, hot } from '../../lib/hot.svelte';
   import { AXES, type Box, type NumberParam, type Op, params, type Pipe, type Source, type Vec3 } from '../../lib/ops';
+  import { track } from '../../lib/track';
   import Arm from './Arm.svelte';
 
   /**
@@ -22,7 +23,7 @@
   $effect(() => { busy = !!tug?.moving; });
   // The dot last under the pointer shows its arms, or the first one, so that they are there to be found.
   let picked = $state<number>();
-  $effect(() => { void selected; picked = undefined; });
+  $effect(() => { track(selected); picked = undefined; });
   const armed = $derived(knobs.length ? Math.min(picked ?? 0, knobs.length - 1) : undefined);
   const guided = $derived(guide.knobs.length ? opAt(pipe, guide.trail) : undefined);
   // A control under the pointer in the panel moves the arms to the dot it belongs to.
@@ -37,7 +38,7 @@
   /** Where dot `n` would be on the screen for other values, tried on a copy so that the shape only changes once they are rounded. */
   function knobShow(n: number) {
     const { trail, knobs: all } = guide, keys = all[n].keys, op = opAt(pipe, trail), ranges = params(op.id, unit) as NumberParam[];
-    const still = $state.snapshot(pipe) as Pipe, copy = opAt(still, trail), at = view, size = { ...frame };
+    const still = $state.snapshot(pipe), copy = opAt(still, trail), at = view, size = { ...frame };
     const where = (w: Vec3) => { keys.forEach((k, a) => { if (k) copy.values[k] = w[a]; }); return guides(base, still, copy).knobs[n].at; };
     const show = (w: Vec3): Dot => { const { x, y } = project(at, size, where(w)); return [x, y]; };
     const v = keys.map((k) => (k ? Number(op.values[k]) : 0)) as Vec3, raw = slopes(show, v, 0.01 * unit), h = 0.01 * unit, here = where(v);
@@ -120,7 +121,7 @@
     {#each knobArms as { k, x, y, length, cx, cy, name } (k)}
       <g transform="translate({cx} {cy})">
         <Arm {x} {y} {length} {name} on={lit(k)} data-knob-arm={AXES[k]}
-          onpointerdown={(e) => grab(e, armed!, k)} onpointermove={drag} onlostpointercapture={drop} onpointerenter={() => !tug && heat(guided, keysOf(armed!, k))} onpointerleave={() => !tug && heat()} />
+          onpointerdown={(e) => grab(e, armed, k)} onpointermove={drag} onlostpointercapture={drop} onpointerenter={() => !tug && heat(guided, keysOf(armed, k))} onpointerleave={() => !tug && heat()} />
       </g>
     {/each}
   </svg>

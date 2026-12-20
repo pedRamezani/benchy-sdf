@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type Frame, project, type View } from '../../lib/camera';
-  import { type Dot, facing, lockTo, opened, placing, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../../lib/handles';
+  import { type Dot, facing, lockTo, opened, placing, places, put, reach, settle, slopes, stance, turned, where } from '../../lib/handles';
   import { across, armsOf, longest, OUTSIDE, ring, RING, snap, START } from '../../lib/handles/screen';
   import { heat, hot } from '../../lib/hot.svelte';
   import { AXES, type Box, count, MAX_OPS, type NumberParam, type Op, params, type Pipe, type Source, type Vec3 } from '../../lib/ops';
@@ -32,7 +32,7 @@
 
   /** Where the dot of one place would be on the screen if it were moved. */
   function shower(i: number) {
-    const still = $state.snapshot(pipe) as Pipe, at = view, size = { ...frame };
+    const still = $state.snapshot(pipe), at = view, size = { ...frame };
     return (v: Vec3): Dot => { put(places(base, still)[i], v, unit); const { x, y } = project(at, size, places(base, still)[i].at); return [x, y]; };
   }
   /** Pixels per mm along each axis, and the largest of them. */
@@ -78,7 +78,7 @@
   }
   function turner(i: number, k: number, room: number) {
     const { s, long } = reachOf(i), [a, b] = across(k).map((n) => s[n].map((d) => (d / long) * RING)), det = a[0] * b[1] - a[1] * b[0];
-    const { x: cx, y: cy } = project(view, frame, all[i].at), box = layer!.getBoundingClientRect(), first = $state.snapshot(stance(all[i].pipe)) as Stance, hub = all[i].hub;
+    const { x: cx, y: cy } = project(view, frame, all[i].at), box = layer!.getBoundingClientRect(), first = $state.snapshot(stance(all[i].pipe)), hub = all[i].hub;
     // Where on the ring the pointer is. A ring seen from its edge has no inside, so there the way along it counts.
     const flat = Math.abs(det) < 0.25 * RING * RING;
     const spot = (x: number, y: number) => { const p = x - box.left - cx, q = y - box.top - cy; return { c: (p * b[1] - q * b[0]) / det, d: (a[0] * q - a[1] * p) / det, p, q }; };
