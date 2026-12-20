@@ -53,4 +53,15 @@ export class Sheet {
   }
   /** Opens it half way, or closes it. */
   toggle() { this.stop = this.stop ? 0 : 1; }
+  /**
+   * The keys on its handle, so that every stop is reached without dragging: Enter and Space as a tap, up and down to the
+   * next stop, Home and End to the lowest and highest. Returns whether the key was one of them.
+   */
+  key(key: string): boolean {
+    const to: Partial<Record<string, number>> = { ArrowUp: this.stop + 1, ArrowDown: this.stop - 1, PageUp: this.stop + 1, PageDown: this.stop - 1, Home: 0, End: this.stops.length - 1 };
+    if (key === 'Enter' || key === ' ') this.toggle();
+    else if (to[key] !== undefined) this.stop = Math.min(this.stops.length - 1, Math.max(0, to[key]));
+    else return false;
+    return true;
+  }
 }
