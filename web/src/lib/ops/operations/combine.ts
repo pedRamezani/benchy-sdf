@@ -14,9 +14,9 @@ export const join = (label: string, hint: string, joins: OpDef['joins'], sign: [
 export const COMBINE: Record<string, OpDef> = {
   union: join('Add a shape', 'Merge with a second shape', { id: 'sphere', at: (b) => { const c = center(b); return [c[0], c[1], r2(b.hi[2])]; } }, ['', 'min', '-'],
     (b, v, o) => grow({ lo: b.lo.map((x, i) => Math.min(x, o.lo[i])) as Vec3, hi: b.hi.map((x, i) => Math.max(x, o.hi[i])) as Vec3 }, v.smooth / 4)),
-  subtract: join('Subtract a shape', 'Take a second shape away', { id: 'cylinder', at: center }, ['-', 'max', '+'], (b) => b),
-  intersect: join('Keep the overlap', 'Keep only what both shapes share', { id: 'box', at: center }, ['', 'max', '+'], (b, _, o) => {
+  subtract: { ...join('Subtract a shape', 'Take a second shape away', { id: 'cylinder', at: center }, ['-', 'max', '+'], (b) => b), removes: true },
+  intersect: { ...join('Keep the overlap', 'Keep only what both shapes share', { id: 'box', at: center }, ['', 'max', '+'], (b, _, o) => {
     const lo = b.lo.map((x, i) => Math.max(x, o.lo[i])) as Vec3;
     return { lo, hi: b.hi.map((x, i) => Math.max(lo[i], Math.min(x, o.hi[i]))) as Vec3 };
-  }),
+  }), removes: true },
 };

@@ -20,7 +20,7 @@ b.closest(points)
 b.stretch(z=1.5).twist(1.2).save("twister.3mf")
 b.lattice(cell=8, wall=1, skin=1).cut("y", 0).save("gyroid.stl", voxel=0.2)
 b.wave("x", "z", amplitude=4, wavelength=35).save("rough_sea.3mf")
-b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)]).save("turning.3mf")  # curve the boat along a path
+b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)]).save("turning.3mf")  # curve the boat along a path, each point keeping its part
 b.sweep([(0, 0, 0), (20, 10, 0), (40, 0, 15)]).save("trail.3mf")  # everything it passes through
 b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your own
 ```
@@ -107,3 +107,12 @@ Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=
 ## In the app
 
 Open [benchysdf.fyi](https://benchysdf.fyi/). Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out.
+
+While an operation is open, the preview shows what it works with, and the view keeps still until you close it:
+
+- **Planes** for Cut, Mirror half and Elongate, with a dot that moves each one.
+- **Paths** for Sweep and Follow a path, with a dot on each point.
+- **Rings and lines** for Dish and Twist, the arc of a Bend and the crests of a Wave.
+- **What is thrown away**, see-through, for Cut, Mirror half, Subtract and Keep the overlap.
+
+The point under the pointer shows an arm for each value it sets. Pointing at a dot or an arm lights up its control in the panel, and pointing at a control lights up its arm. Dragging a dot follows the pointer; a drag that starts along an arm changes that value alone, and Shift always does. A focused dot also takes the arrow keys: left and right for its first value, up and down for its last, one step of the control at a time, or ten with Shift.

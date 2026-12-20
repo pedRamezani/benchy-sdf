@@ -2,7 +2,8 @@ import type { Vec3 } from './ops';
 
 /** Samples per path handed to the shader. */
 export const NODES = 128;
-export interface Path { length: number; position: Vec3[]; tangent: Vec3[]; up: Vec3[] }
+/** `knots`: how far along the path each of the points it was made from is. */
+export interface Path { length: number; knots: number[]; position: Vec3[]; tangent: Vec3[]; up: Vec3[] }
 
 const add = (a: Vec3, b: Vec3, k = 1) => a.map((x, i) => x + k * b[i]) as Vec3;
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -29,7 +30,7 @@ export function path(P: Vec3[], nodes = NODES): Path {
     vel.push(m.map((x, a) => x + (w / 6) * ((1 - 3 * u * u) * M[i][a] + (3 * v * v - 1) * M[i + 1][a])) as Vec3);
     if (j) s.push(s[j - 1] + Math.hypot(...add(pos[j], pos[j - 1], -1)));
   }
-  const length = s.at(-1)!, position: Vec3[] = [], tangent: Vec3[] = [], up: Vec3[] = [];
+  const knots = s.filter((_, j) => j % 256 === 0), length = s.at(-1)!, position: Vec3[] = [], tangent: Vec3[] = [], up: Vec3[] = [];
   for (let i = 0, j = 0; i < nodes; i++) {
     const want = (i / (nodes - 1)) * length;
     while (j < s.length - 2 && s[j + 1] < want) j++;
@@ -47,7 +48,7 @@ export function path(P: Vec3[], nodes = NODES): Path {
     }
     up.push(flat(r, tangent[i]));
   }
-  return { length, position, tangent, up };
+  return { length, knots, position, tangent, up };
 }
 
 /** Whether a solid of this cross-section (sideways and up from the path) runs into itself in a tight bend. */
@@ -57,6 +58,17 @@ export function folds(c: Path, side: [number, number], up: [number, number]): bo
     const turn = add(t, c.tangent[i], -1), y = dot(turn, cross(c.up[i], c.tangent[i])), z = dot(turn, c.up[i]);
     return Math.max(...side.map((v) => v * y)) + Math.max(...up.map((v) => v * z)) > ds;
   });
+}
+
+/**
+ * How far along the path the part `u` of the way from start to end of the span goes, as in SDF.follow(pin=True): the
+ * points of the path are spread evenly over the span. Straight on beyond the ends, at the pace of the end pieces.
+ */
+export function pinned({ knots: k }: Path, u: number): number {
+  const n = k.length - 1, f = Math.min(n, Math.max(0, u * n)), i = Math.min(Math.floor(f), n - 1);
+  if (u < 0) return u * n * (k[1] - k[0]);
+  if (u > 1) return k[n] + (u - 1) * n * (k[n] - k[n - 1]);
+  return k[i] + (f - i) * (k[i + 1] - k[i]);
 }
 
 /** A point given as (distance along x from lo, sideways, up) carried onto the path, as in SDF.follow(). */

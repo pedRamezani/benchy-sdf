@@ -10,7 +10,7 @@ class Path:
 
     Two points make a straight line. The frame (tangent, side, up) starts as level as possible and
     is carried along with the least possible rotation (Wang et al. 2008, double reflection).
-    `radius` is its tightest bend.
+    `radius` is its tightest bend. `knots` is how far along the path each point is.
     web/src/lib/path.ts is the same construction.
     """
 
@@ -38,6 +38,7 @@ class Path:
         vel = (P[i + 1] - P[i]) / w + w / 6 * ((1 - 3 * u**2) * M[i] + (3 * v**2 - 1) * M[i + 1])
         s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pos, axis=0), axis=1))])
         self.length = float(s[-1])
+        self.knots = s[::256].copy()
         self.s = np.linspace(0, self.length, samples)
         self.position = self._resample(s, pos)
         T = self._resample(s, vel)

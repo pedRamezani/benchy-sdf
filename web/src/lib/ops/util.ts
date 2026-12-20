@@ -20,6 +20,8 @@ export const AXES = ['x', 'y', 'z'];
 export const r2 = (x: number) => Math.round(x * 100) / 100;
 export const span = (b: Box, a: number): [number, number] => [r2(b.lo[a]), r2(b.hi[a])];
 export const center = (b: Box) => b.lo.map((x, i) => r2((x + b.hi[i]) / 2)) as Vec3;
+/** Where Elongate cuts: the middle of the box, moved by its Cut values. */
+export const cutAt = (v: Values, b: Box) => center(b).map((c, i) => r2(c + Number(v[`c${AXES[i]}`] ?? 0))) as Vec3;
 export const rad = (d: number) => (d * Math.PI) / 180;
 export const smooth = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 export const grow = (b: Box, r: number): Box => ({ lo: b.lo.map((x) => x - r) as Vec3, hi: b.hi.map((x) => x + r) as Vec3 });

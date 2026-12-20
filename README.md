@@ -16,7 +16,7 @@ An exact signed distance field of 3DBenchy, built from the CAD solid. You can de
 
 ## Try it
 
-**In the browser:** [open the app](https://benchysdf.fyi/). Stack operations, look inside the shape, download an STL, and copy the Python that makes the same shape. Nothing is uploaded.
+**In the browser:** [open the app](https://benchysdf.fyi/). Stack operations, drag their planes and paths in the preview, look inside the shape, download an STL, and copy the Python that makes the same shape. Nothing is uploaded.
 
 **In Python** (clone the repo; needs a C++ compiler):
 

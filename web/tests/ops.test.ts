@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
-import { places, put, settle, stance, turned, where } from '../src/lib/handles';
+import { guides, lockTo, opAt, places, put, settle, stance, turned, where } from '../src/lib/handles';
 import { count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES } from '../src/lib/ops';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
@@ -162,4 +162,90 @@ test('moving a slider never changes the shader, except to or from a hard seam', 
 test('a file closed with a skin says so in the code', () => {
   expect(python(base, boat(), 'original', 'cup.stl', 0.35)).toContain('\n    load("cup.stl", wrap=0.35)\n)');
   expect(python(base, boat(), 'original', 'cup.stl')).toContain('\n    load("cup.stl")\n)');
+});
+
+test('an open Elongate shows the faces of both halves, and nothing once closed', () => {
+  const op = create('elongate', { x: 20, cx: -10, z: 8 }), pipe: Pipe = { source: MODEL, ops: [op] };
+  const faces = guides(base, pipe, op).faces, at = (n: number, a: number) => faces[n].map((q) => Math.round(q[a] * 100) / 100);
+  const [cx, , cz] = plan(base, { source: MODEL, ops: [] }).box.lo.map((lo, i) => Math.round(((lo + base.hi[i]) / 2) * 100) / 100);
+  expect(faces).toHaveLength(4);
+  expect(new Set([...at(0, 0), ...at(1, 0)])).toEqual(new Set([cx - 20, cx]));
+  expect(new Set([...at(2, 2), ...at(3, 2)])).toEqual(new Set([cz - 4, cz + 4]));
+  expect(guides(base, pipe).faces).toEqual([]);
+});
+
+test('an open Cut or Mirror half shows its plane', () => {
+  for (const id of ['cut', 'symmetrize']) {
+    const op = create(id, { axis: 'y', at: 4 }), { faces } = guides(base, boat(op), op);
+    expect(faces).toHaveLength(1);
+    expect(new Set(faces[0].map((q) => q[1]))).toEqual(new Set([4]));
+  }
+});
+
+test('an open path shows where it runs, with a point that can be dragged for each set of values', () => {
+  const sweep = create('sweep', {}), g = guides(base, boat(sweep), sweep), mid = base.lo.map((x: number, i: number) => (x + base.hi[i]) / 2);
+  expect(g.curves).toHaveLength(1);
+  expect(g.curves[0][0].map((x, i) => x - mid[i])).toEqual([0, 0, 0].map((x) => expect.closeTo(x, 6)));
+  expect(g.knobs.map((k) => k.keys)).toEqual([['vx', 'vy', 'vz'], ['x', 'y', 'z']]);
+  expect(g.knobs[1].at.map((x, i) => x - mid[i])).toEqual([40, 0, 15].map((x) => expect.closeTo(x, 6)));
+  // The points of Follow sit on its path and only move across the length.
+  const follow = create('follow', {}), f = guides(base, boat(follow), follow), end = f.curves[0].at(-1)!;
+  expect(f.knobs.map((k) => k.keys[0])).toEqual([undefined, undefined, undefined]);
+  expect(f.knobs[2].at).toEqual(end.map((x) => expect.closeTo(x, 4)));
+  expect(opAt(boat(follow), f.trail)).toBe(follow);
+});
+
+test('an open operation that throws part away adds the shape without it to the shader, and only then', () => {
+  const cut = create('cut', {}), twist = create('twist', {}), pipe = boat(cut, twist), p = plan(base, pipe);
+  const { source } = field(p, cut);
+  expect(source).toContain('#define GHOST');
+  // The ghost skips the cut and keeps the twist after it.
+  expect(source).toMatch(new RegExp(`float kf${p.stages[0].slot}\\(vec3 p\\) \\{ return f0\\(p\\); \\}`));
+  expect(source).toContain(`float ghost(vec3 p) { return kf${p.stages[1].slot}(p); }`);
+  expect(field(p).source).not.toContain('ghost');
+  expect(field(plan(base, boat(twist)), cut).source).not.toContain('ghost');
+});
+
+test('planes have dots that move them: Cut and Mirror half along their axis, Elongate its cut and its length', () => {
+  const cut = create('cut', { axis: 'x', at: 7 }), { knobs } = guides(base, boat(cut), cut);
+  expect(knobs.map((k) => k.keys)).toEqual([['at', undefined, undefined]]);
+  expect(knobs[0].at[0]).toBe(7);
+  const op = create('elongate', { x: 20, cx: -10 }), e = guides(base, boat(op), op), mid = (base.lo[0] + base.hi[0]) / 2;
+  expect(e.knobs.map((k) => k.keys[0])).toEqual(['cx', 'x', 'x']);
+  expect(e.knobs.map((k) => k.at[0])).toEqual([-10, -20, 0].map((d) => expect.closeTo(Math.round(mid * 100) / 100 + d, 6)));
+});
+
+test('Twist shows the line it turns about, Dish also the rings where its lift starts and is complete', () => {
+  const twist = create('twist', {}), t = guides(base, boat(twist), twist);
+  expect(t.curves).toHaveLength(1);
+  expect(t.curves[0].every((q) => q[0] === 0 && q[1] === 0)).toBe(true);
+  const dish = create('bend_radial', { dz: 10, r0: 5, r1: 32 }), d = guides(base, boat(dish), dish);
+  expect(d.curves.slice(1).map((c) => Math.round(Math.hypot(c[7][0], c[7][1])))).toEqual([5, 32]);
+  expect(d.curves[2][0][2]).toBe(base.lo[2] + 10);
+  expect(d.knobs.map((k) => k.keys)).toEqual([['r0', undefined, undefined], ['r1', undefined, 'dz']]);
+});
+
+test('Bend shows its arc with a dot at the end for the angle, Wave its wave with dots on two crests', () => {
+  const bend = create('bend', { degrees: 60 }), b = guides(base, boat(bend), bend);
+  expect(b.knobs.map((k) => k.keys)).toEqual([[undefined, undefined, 'degrees']]);
+  expect(b.knobs[0].at).toEqual(b.curves[0].at(-1));
+  const wave = create('wave', { phase: 350 }), w = guides(base, boat(wave), wave), xs = w.curves[0].map((q) => q[0]);
+  expect(w.knobs.map((k) => k.keys)).toEqual([['phase', undefined, 'amplitude'], ['wavelength', undefined, undefined]]);
+  // Both dots are crests: as high as the wave goes, and on the line, which reaches them.
+  for (const k of w.knobs) {
+    expect(k.at[2]).toBeCloseTo((base.lo[2] + base.hi[2]) / 2 + 3, 6);
+    expect(k.at[0]).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-9);
+    expect(k.at[0]).toBeLessThanOrEqual(Math.max(...xs) + 1e-9);
+  }
+  expect(Math.abs(w.knobs[1].at[0] - w.knobs[0].at[0])).toBeCloseTo(30, 6);
+});
+
+test('a drag that starts along an arm moves along that arm alone, one across moves freely, and Shift always locks', () => {
+  const s: [number, number][] = [[1, 0], [0, -1], [0.7, 0.7]];
+  expect(lockTo(s, [0, 1], [10, 1])).toBe(0);
+  expect(lockTo(s, [0, 1], [-10, -1])).toBe(0); // against the arm counts too
+  expect(lockTo(s, [0, 1], [1, 8])).toBe(1);
+  expect(lockTo(s, [0, 1], [5, 5])).toBeUndefined();
+  expect(lockTo(s, [0, 1], [5, 4], true)).toBe(0);
+  expect(lockTo(s, [0, 1, 2], [5, 5])).toBe(2);
 });

@@ -11,6 +11,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { closing, comma, count, create, GROUPS, head, isNumber, MAX_OPS, MODELS, modelWith, OPS, params, type Plan, shape, SHAPES, source } from '../lib/ops';
+  import { dragHint } from '../lib/handles';
+  import { heat, hot } from '../lib/hot.svelte';
   import Code from './Code.svelte';
   import Control from './Control.svelte';
   import Icon from './Icon.svelte';
@@ -108,8 +110,10 @@
           {#if open || (op.other && desk.open === op.other.source)}
             <div class="controls" {...edits}>
               {#if open}<p class="hint">{def.hint}</p>{/if}
-              {#each params(op.id, desk.unit) as param (param.key)}
-                <Control {param} remember={desk.remember} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)} />
+              {#if open && op.on && dragHint(op, stage.before, stage.after)}<p class="hint">{dragHint(op, stage.before, stage.after)}</p>{/if}
+              {#each params(op.id, desk.unit).filter((p) => !isNumber(p) || !p.when || p.when(op.values)) as param (param.key)}
+                <Control {param} remember={desk.remember} value={op.values[param.key]} id="{uid}-op{i}-{param.key}" onchange={(v) => set(op, param.key, v)}
+                  hot={hot.op === op && hot.keys.includes(param.key)} onhover={(on) => heat(on ? op : undefined, [param.key])} />
               {/each}
               {#if stage.rough.some(Boolean)}<p class="hint">After a deformation, sharp edges can be a few tenths of a mm off in this preview. The Python result is measured exactly.</p>{/if}
               {#if def.warn?.(op.values, stage.before)}<p class="hint" role="status">{def.warn(op.values, stage.before)}</p>{/if}

@@ -3,12 +3,12 @@
  * tests/parity.e2e.ts checks that the GLSL and the Python really describe the same shape.
  */
 export type { Vec3, Box, NumberParam, ChoiceParam, Param, Values, Source, Pipe, Op } from './types';
-export { unitFor, isNumber, AXES } from './util';
+export { unitFor, isNumber, AXES, cutAt, route, stations } from './util';
 export { params, resize } from './params';
 export { OPS } from './operations';
 export { MODELS, modelWith, start } from './models';
 export type { Model } from './models';
 export { SHAPES } from './shapes';
-export { GROUPS, MAX_OPS, MAX_SLOTS, count, shape, moved, create, MODEL, measures, plan } from './pipe';
+export { GROUPS, MAX_OPS, MAX_SLOTS, count, shape, moved, create, MODEL, measures, plan, without } from './pipe';
 export type { Stage, Plan } from './pipe';
 export { source, stem, head, closing, comma, lines, imports, python } from './python';
