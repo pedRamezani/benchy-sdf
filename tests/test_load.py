@@ -1,6 +1,9 @@
 """load(): reading, repairing and wrapping STL files."""
 
+from __future__ import annotations
+
 import pathlib
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,10 +15,11 @@ from helpers import (
 )
 
 import benchysdf
-from benchysdf import sphere
+from benchysdf import MeshSDF, sphere
+from benchysdf.export import stl_bytes
 
 
-def test_load_binary_and_ascii(tmp_path):
+def test_load_binary_and_ascii(tmp_path: Path) -> None:
     t = cube_triangles(at=(100, 50, 7))
     path = write_stl(tmp_path / "a.stl", t)
     check_cube(benchysdf.load(path))
@@ -33,7 +37,7 @@ def test_load_binary_and_ascii(tmp_path):
     check_cube(benchysdf.load(tmp_path / "b.stl"))
 
 
-def test_load_reads_back_what_save_wrote(b, tmp_path):
+def test_load_reads_back_what_save_wrote(b: MeshSDF, tmp_path: Path) -> None:
     b.save(tmp_path / "boat.stl")
     again = benchysdf.load(tmp_path / "boat.stl")
     p = np.random.default_rng(0).uniform(again.bounds[0] - 5, again.bounds[1] + 5, (5000, 3))
@@ -42,7 +46,7 @@ def test_load_reads_back_what_save_wrote(b, tmp_path):
 
 
 @pytest.mark.parametrize("what", ["hole", "flipped", "inside out", "copies", "gap", "split edge"])
-def test_load_repairs(tmp_path, what):
+def test_load_repairs(tmp_path: Path, what: str) -> None:
     t = cube_triangles()
     warns = what in ("hole", "flipped")
     if what == "hole":
@@ -78,12 +82,14 @@ def test_load_repairs(tmp_path, what):
     ],
 )
 @pytest.mark.filterwarnings("ignore:repaired the mesh")
-def test_load_turns_parts_that_are_inside_out(tmp_path, parts, volume):
+def test_load_turns_parts_that_are_inside_out(
+    tmp_path: Path, parts: list[tuple[float, float, bool]], volume: float
+) -> None:
     t = np.concatenate([cube_triangles(size, at)[:, :: -1 if turn else 1] for size, at, turn in parts])
     assert benchysdf.load(write_stl(tmp_path / "a.stl", t)).volume == pytest.approx(volume)
 
 
-def test_load_overlapping_and_touching_parts(tmp_path):
+def test_load_overlapping_and_touching_parts(tmp_path: Path) -> None:
     two = np.concatenate([cube_triangles(), cube_triangles(at=(10, 0, 0)), cube_triangles(at=(30, 20, 0))])
     s = benchysdf.load(write_stl(tmp_path / "a.stl", two), on_bed=False)
     assert (s([[5, 5, 5], [15, 5, 5], [25, 5, 5], [40, 30, 5]]) < 0).all()
@@ -95,7 +101,7 @@ def test_load_overlapping_and_touching_parts(tmp_path):
     s.twist(2).save(tmp_path / "b.stl")
 
 
-def test_load_keeps_a_wall_that_two_parts_share(tmp_path):
+def test_load_keeps_a_wall_that_two_parts_share(tmp_path: Path) -> None:
     box = cube_triangles()
     roof = np.array([[0, 0, 20], [20, 0, 20], [0, 20, 20], [20, 20, 20.0]])
     # A pyramid hangs inside the box, and both bring the same two triangles at the top.
@@ -117,14 +123,14 @@ def test_load_keeps_a_wall_that_two_parts_share(tmp_path):
         (cube_triangles() * np.nan, "damaged"),
     ],
 )
-def test_load_refuses(tmp_path, data, message):
+def test_load_refuses(tmp_path: Path, data: bytes | np.ndarray, message: str) -> None:
     path = tmp_path / "a.stl"
     path.write_bytes(data) if isinstance(data, bytes) else write_stl(path, data)
     with pytest.raises(ValueError, match=message):
         benchysdf.load(path)
 
 
-def test_load_original_stl_matches_the_cad_model(b, tmp_path):
+def test_load_original_stl_matches_the_cad_model(b: MeshSDF, tmp_path: Path) -> None:
     s = benchysdf.load(pathlib.Path(__file__).parent.parent / "models" / "3dbenchy.stl")
     p = np.random.default_rng(1).uniform(s.bounds[0] - 5, s.bounds[1] + 5, (5000, 3))
     np.testing.assert_allclose(s(p), b(p + [*b.bounds.mean(0)[:2], 0]), atol=0.03)
@@ -132,9 +138,7 @@ def test_load_original_stl_matches_the_cad_model(b, tmp_path):
         assert s.stretch(z=1.5).save(tmp_path / name)["size_mm"][2] == 72
 
 
-def test_wrap_closes_any_triangles(tmp_path):
-    from benchysdf.export import stl_bytes
-
+def test_wrap_closes_any_triangles(tmp_path: Path) -> None:
     V, F = sphere(10).mesh()
     left = F[V[F].mean(1)[:, 2] < 4]  # the top third torn away
     (tmp_path / "torn.stl").write_bytes(stl_bytes(V, left))

@@ -1,5 +1,7 @@
 """Offsets, booleans and folds: safe distance bounds, signs and blends."""
 
+from __future__ import annotations
+
 import numpy as np
 import pytest
 from helpers import brute, cloud, on_surface
@@ -8,24 +10,27 @@ from benchysdf import MeshSDF, benchy_baked, box, cylinder, sphere
 from benchysdf._mesh import volume
 
 
-def test_booleans():
+def test_booleans() -> None:
     s = sphere(5).subtract(box((9, 18, 18), (4.5, 0, 0))).redistance(0.2)
     assert s(np.array([[-2.0, 0, 0], [2.0, 0, 0]])) == pytest.approx([-2, 2], abs=0.02)
     assert volume(s.V, s.F) == pytest.approx(2 / 3 * np.pi * 125, rel=0.01)
 
 
-def test_baked(b):
+def test_baked(b: MeshSDF) -> None:
     k = benchy_baked()
     p = on_surface(b, 100000)
     e = np.abs(k(p))
-    assert e.mean() < 0.005 and e.max() < 0.125
+    assert e.mean() < 0.005
+    assert e.max() < 0.125
     p = cloud(b, 200000, pad=5)
     e = np.abs(k(p) - b(p))
-    assert e.mean() < 0.03 and e.max() < 1.0
+    assert e.mean() < 0.03
+    assert e.max() < 1.0
     p = cloud(b, 200000, pad=500)  # far beyond the grid: an estimate, good to a few percent
     d = b(p)
     e = np.abs(k(p) - d)
-    assert e.mean() < 0.02 * d.mean() and (e < 0.2 * np.maximum(d, 5)).all()
+    assert e.mean() < 0.02 * d.mean()
+    assert (e < 0.2 * np.maximum(d, 5)).all()
 
 
 FIELDS = {
@@ -48,7 +53,7 @@ FIELDS = {
 
 
 @pytest.mark.parametrize("name", FIELDS)
-def test_field_is_a_safe_bound(b, name):
+def test_field_is_a_safe_bound(b: MeshSDF, name: str) -> None:
     """1-Lipschitz (so it never overestimates distance) and entirely inside its stated bounds."""
     s = FIELDS[name](b)
     assert not s.exact
@@ -64,7 +69,7 @@ def test_field_is_a_safe_bound(b, name):
 
 
 @pytest.mark.parametrize("name", FIELDS)
-def test_redistance_never_flips_the_sign(b, name):
+def test_redistance_never_flips_the_sign(b: MeshSDF, name: str) -> None:
     """Compared with the field itself and with the exact winding number."""
     s = FIELDS[name](b)
     m = s.redistance(0.4)
@@ -78,7 +83,7 @@ def test_redistance_never_flips_the_sign(b, name):
     assert ((w > 0.5) == (m(q) < 0)).all()
 
 
-def test_sign_survives_self_crossing(b):
+def test_sign_survives_self_crossing(b: MeshSDF) -> None:
     """A bend this tight drives bow and stern through each other."""
     s = b.bend(500, max_edge=2)
     p = cloud(s, 3000)
@@ -87,13 +92,13 @@ def test_sign_survives_self_crossing(b):
     assert ((w > 0.5) == (s(p) < 0)).all()
 
 
-def test_robust_and_fast_signs_agree(b):
+def test_robust_and_fast_signs_agree(b: MeshSDF) -> None:
     p = cloud(b, 100000)
     np.testing.assert_array_equal(MeshSDF(b.V, b.F, robust=True)(p), b(p))
 
 
-def test_offset_after_a_shrunk_field_is_in_mm():
-    """ripple divides its values by a safety factor; inflating by 1 must still add 1 mm."""
+def test_offset_after_a_shrunk_field_is_in_mm() -> None:
+    """Ripple divides its values by a safety factor; inflating by 1 must still add 1 mm."""
     s = box(20).ripple(1.0, 8.0)
     assert s.shrunk
     assert s.cut("z", 0).shrunk
@@ -102,7 +107,7 @@ def test_offset_after_a_shrunk_field_is_in_mm():
     np.testing.assert_allclose(grown(p), -1, atol=0.1)
 
 
-def test_elongate_keeps_the_ends(b):
+def test_elongate_keeps_the_ends(b: MeshSDF) -> None:
     s = b.elongate(x=20)
     p = cloud(b, 20000)
     c = b.bounds.mean(0)
@@ -110,7 +115,7 @@ def test_elongate_keeps_the_ends(b):
     np.testing.assert_allclose(s(p + [10, 0, 0]), b(p), atol=1e-9)
 
 
-def test_lattice_wall_thickness():
+def test_lattice_wall_thickness() -> None:
     s = box(40, (20, 20, 20)).lattice(cell=10, wall=1)
     n = 100
     t = (np.arange(n) + 0.5) * 40 / n
@@ -119,7 +124,7 @@ def test_lattice_wall_thickness():
     assert filled * 10 / 3.0915 == pytest.approx(1, rel=0.12)
 
 
-def test_double_offsets():
+def test_double_offsets() -> None:
     cube = box(10, (5, 5, 5))
     r = 2.0
     # Distance from the sharp corner to a sphere-rounded one, good to about one voxel.
@@ -131,7 +136,7 @@ def test_double_offsets():
 pi, at = np.pi, (1, 2, 3)
 
 
-def test_operators_and_nested_pipes(b):
+def test_operators_and_nested_pipes(b: MeshSDF) -> None:
     hole = cylinder(6, 60).bend(30).translate(z=20)
     p = cloud(b, 5000)
     np.testing.assert_array_equal((b - hole)(p), b.subtract(hole)(p))
@@ -141,7 +146,7 @@ def test_operators_and_nested_pipes(b):
     np.testing.assert_array_equal(mould(p) < 0, (box((70, 40, 56), (0, 0, 24))(p) < 0) & (b(p) > 0.2))
 
 
-def test_blend_reads_mm_after_a_shrunk_field():
+def test_blend_reads_mm_after_a_shrunk_field() -> None:
     """The seam must not depend on the safety factor that ripple put into the values."""
     flat, ball = box((20, 20, 10)).ripple(1e-6, 1e-5), sphere(5, (0, 0, 8))
     assert flat.shrunk

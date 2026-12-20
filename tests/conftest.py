@@ -1,8 +1,10 @@
+"""The boat, loaded once per test module."""
+
 import pytest
 
-from benchysdf import benchy
+from benchysdf import MeshSDF, benchy
 
 
 @pytest.fixture(scope="module")
-def b():
+def b() -> MeshSDF:
     return benchy()

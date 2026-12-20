@@ -1,13 +1,17 @@
-"""Speeds on this machine: uv run python tools/bench.py"""
+"""Speeds on this machine: uv run python tools/bench.py."""
 
 import time
+from collections.abc import Callable
+from typing import TypeVar
 
 import numpy as np
 
 from benchysdf import benchy, benchy_baked
 
+T = TypeVar("T")
 
-def timed(name, fn, n=None):
+
+def timed(name: str, fn: Callable[[], T], n: int | None = None) -> T:
     t = time.perf_counter()
     r = fn()
     t = time.perf_counter() - t
