@@ -258,16 +258,65 @@ def prism(
     return Primitive(f, [c - size, c + size], lambda: _turned(ends, around, c, axis))
 
 
-def torus(radius: float = 5.0, tube: float = 1.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)) -> Primitive:
-    """A ring. `radius` goes to the middle of the tube, `tube` is the radius of the tube."""
-    _positive(radius=radius, tube=tube)
+def torus(
+    radius: float = 5.0, tube: float = 1.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0), *, angle: float = 360.0
+) -> Primitive:
+    """A ring. `radius` goes to the middle of the tube, `tube` is the radius of the tube.
+
+    Below 360, `angle` keeps only that many degrees of it, with round ends, centred on the direction after
+    the axis (x for z, y for x, z for y). The ring's centre stays at `center`.
+    """
+    _positive(radius=radius, tube=tube, angle=angle)
     if tube >= radius:
         raise ValueError("tube must be smaller than radius")
+    if angle > 360:
+        raise ValueError("angle must be at most 360")
+    if angle < 360:
+        return _bow(radius, tube, np.radians(angle) / 2, AXES[axis], np.asarray(center, float))
     return _round(
         lambda r, h: np.hypot(r - radius, h) - tube,
         lambda: _arc(tube, 0, 360, (radius, 0))[:-1],
         _circle(radius + tube), center, axis, radius + tube, tube, closed=True,
     )  # fmt: skip
+
+
+def _bow(radius: float, tube: float, half: float, k: int, c: np.ndarray) -> Primitive:
+    """A tube along an arc of `half` either side of the first direction, with round ends."""
+    co, si = np.cos(half), np.sin(half)
+    if half > np.pi / 2 and radius * si < tube:
+        raise ValueError("angle must be small enough to leave a gap for the round ends")
+    end = radius * np.array([co, si])
+
+    def f(p: np.ndarray) -> np.ndarray:
+        x, y, h = _local(p, c, k)
+        y = np.abs(y)  # the end on this side is the nearer one
+        along = co * y - si * x <= 0  # within the arc's angle
+        return (
+            np.where(
+                along, np.hypot(np.hypot(x, y) - radius, h), np.sqrt((x - end[0]) ** 2 + (y - end[1]) ** 2 + h * h)
+            )
+            - tube
+        )
+
+    def surface() -> tuple[np.ndarray, np.ndarray]:
+        t = np.linspace(-half, half, _segments(radius + tube, half / np.pi) + 1)
+        cap = np.linspace(0, np.pi / 2, _segments(tube, 0.25) + 1)
+        a = _circle(tube)
+        rows = []
+        for th, b, side in [
+            *((-half, x, -1) for x in cap[::-1]),
+            *((x, 0.0, 0) for x in t),
+            *((half, x, 1) for x in cap),
+        ]:
+            out, ahead = np.array([np.cos(th), np.sin(th), 0]), np.array([-np.sin(th), np.cos(th), 0])
+            ring = np.cos(a)[:, None] * out + np.sin(a)[:, None] * np.array([0, 0, 1.0])
+            rows.append(radius * out + tube * (np.cos(b) * ring + side * np.sin(b) * ahead))
+        V, F = _skin(np.array(rows))
+        return _placed(V, c, k), F
+
+    lo = np.array([radius * co if half < np.pi else -radius, -radius * si if half < np.pi / 2 else -radius, 0]) - tube
+    hi = np.array([radius, radius * si if half < np.pi / 2 else radius, 0]) + tube
+    return Primitive(f, [_placed(lo[None], c, k)[0], _placed(hi[None], c, k)[0]], surface)
 
 
 def _local(p: np.ndarray, c: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -447,3 +496,111 @@ def pyramid(base: float = 1.0, height: float = 1.0, axis: Axis = "z", center: Ar
     size = np.empty(3)
     size[(k + 1) % 3], size[(k + 2) % 3], size[k] = w, w, z
     return Primitive(f, [c - size, c + size], surface)
+
+
+def sector(radius: float = 1.0, angle: float = 60.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)) -> Primitive:
+    """The part of a ball within `angle` degrees of the axis about its centre: a cone with a round top.
+
+    `angle` is the whole opening, so 180 gives half a ball. The tip points down the axis.
+    """
+    _positive(radius=radius, angle=angle)
+    if angle >= 360:
+        raise ValueError("angle must be less than 360, a ball is sphere()")
+    half = np.radians(angle) / 2
+    co, si = np.cos(half), np.sin(half)
+    low = min(0.0, radius * co)
+    tip = (low + radius) / 2  # how far below the middle of its box the tip is
+    rim = radius * np.array([si, co])
+
+    def f(r: np.ndarray, h: np.ndarray) -> np.ndarray:
+        h = h + tip
+        within = co * r - si * h <= 0  # inside the cone, at any distance
+        ball = np.hypot(r, h)
+        to_rim = np.hypot(r - rim[0], h - rim[1])
+        t = np.clip((r * rim[0] + h * rim[1]) / radius**2, 0, 1)
+        wall = np.hypot(r - t * rim[0], h - t * rim[1])
+        d = np.minimum(np.where(within, np.abs(ball - radius), to_rim), wall)
+        return np.where(within & (ball < radius), -d, d)
+
+    def profile() -> np.ndarray:
+        arc = _arc(radius, 90 - np.degrees(half), 90, (0, -tip))
+        arc[-1, 0] = 0
+        return np.concatenate([[(0, -tip)], arc])
+
+    wide = radius if half > np.pi / 2 else radius * si
+    return _round(f, profile, _circle(wide), center, axis, wide, (radius - low) / 2)
+
+
+_GOLD = (1 + 5**0.5) / 2
+
+
+def _cycled(*points: Sequence[float]) -> np.ndarray:
+    """Each point with every sign of its nonzero coordinates, in its three cyclic orders."""
+    out = []
+    for p in points:
+        for signs in np.array(np.meshgrid(*[[1, -1] if x else [1] for x in p])).reshape(len(p), -1).T:
+            out += [np.roll(np.asarray(p, float) * signs, i) for i in range(3)]
+    return np.unique(np.round(out, 12), axis=0)
+
+
+_SOLIDS = {
+    # corners, and the directions of its faces: the corners of the solid that pairs with it
+    "tetrahedron": (np.array([(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)], float),) * 2,
+    # (the pair is mirrored: its cyclic orders run the other way round)
+    "icosahedron": (_cycled((0, 1, _GOLD)), _cycled((1, 1, 1), (0, _GOLD, 1 / _GOLD))),
+    "dodecahedron": (_cycled((1, 1, 1), (0, 1 / _GOLD, _GOLD)), _cycled((0, _GOLD, 1))),
+}
+_SOLIDS["tetrahedron"] = (_SOLIDS["tetrahedron"][0], -_SOLIDS["tetrahedron"][0])
+
+
+def _faces(corners: np.ndarray, normals: np.ndarray) -> list[np.ndarray]:
+    """Each face as its corners in order around its outward normal."""
+    faces = []
+    for n in normals:
+        on = corners[corners @ n > (corners @ n).max() - 1e-9]
+        m = on.mean(0)
+        u = on[0] - m
+        v = np.cross(n, u)
+        faces.append(on[np.argsort(np.arctan2((on - m) @ v, (on - m) @ u))])
+    return faces
+
+
+def _solid(name: str, radius: float, center: ArrayLike) -> Primitive:
+    """A regular solid with its corners `radius` from the centre."""
+    _positive(radius=radius)
+    corners, normals = _SOLIDS[name]
+    scale = radius / np.linalg.norm(corners[0])
+    faces = [x * scale for x in _faces(corners, normals)]
+    n = np.array([x / np.linalg.norm(x) for x in normals])
+    offset = np.array([fc[0] @ nn for fc, nn in zip(faces, n, strict=True)])
+    triangles = [(fc[0], fc[i], fc[i + 1]) for fc in faces for i in range(1, len(fc) - 1)]
+    c = np.asarray(center, float)
+
+    def f(p: np.ndarray) -> np.ndarray:
+        q = p - c
+        inside = (q @ n.T - offset).max(1)
+        out = np.stack([_to_triangle(q, *t) for t in triangles]).min(0)
+        return np.where(inside > 0, out, inside)
+
+    def surface() -> tuple[np.ndarray, np.ndarray]:
+        V = np.array([v for t in triangles for v in t])
+        V, at = np.unique(V.round(12), axis=0, return_inverse=True)
+        return V + c, at.reshape(-1, 3).astype(np.int32)
+
+    reach = np.abs(corners * scale).max(0)
+    return Primitive(f, [c - reach, c + reach], surface)
+
+
+def tetrahedron(radius: float = 1.0, center: ArrayLike = (0, 0, 0)) -> Primitive:
+    """Four triangles, with its corners `radius` from the centre. One edge lies along x on top, one along y below."""
+    return _solid("tetrahedron", radius, center)
+
+
+def icosahedron(radius: float = 1.0, center: ArrayLike = (0, 0, 0)) -> Primitive:
+    """Twenty triangles, with its corners `radius` from the centre."""
+    return _solid("icosahedron", radius, center)
+
+
+def dodecahedron(radius: float = 1.0, center: ArrayLike = (0, 0, 0)) -> Primitive:
+    """Twelve pentagons, with its corners `radius` from the centre."""
+    return _solid("dodecahedron", radius, center)

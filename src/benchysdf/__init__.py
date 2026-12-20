@@ -6,8 +6,9 @@
     b.stretch(z=1.5).twist(1.0).inflate(0.5)    # chain operations
     b.save("out.3mf")
 
-`load("part.stl")` gives the same for any other closed model, and `box`, `frame`, `sphere`, `cylinder`,
-`capsule`, `cone`, `round_cone`, `prism`, `pyramid`, `octahedron`, `torus` and `link` are shapes to start from or to put inside `union`, `subtract` and `intersect`.
+`load("part.stl")` gives the same for any other closed model, and `box`, `frame`, `sphere`, `sector`,
+`cylinder`, `capsule`, `cone`, `round_cone`, `prism`, `pyramid`, `tetrahedron`, `octahedron`, `dodecahedron`,
+`icosahedron`, `torus` and `link` are shapes to start from or to put inside `union`, `subtract` and `intersect`.
 
 There are two kinds of field, and `.exact` tells you which one you hold:
 
@@ -26,13 +27,17 @@ from benchysdf.shapes import (
     capsule,
     cone,
     cylinder,
+    dodecahedron,
     frame,
+    icosahedron,
     link,
     octahedron,
     prism,
     pyramid,
     round_cone,
+    sector,
     sphere,
+    tetrahedron,
     torus,
 )
 
@@ -49,13 +54,17 @@ __all__ = [
     "capsule",
     "cone",
     "cylinder",
+    "dodecahedron",
     "frame",
+    "icosahedron",
     "link",
     "load",
     "octahedron",
     "prism",
     "pyramid",
     "round_cone",
+    "sector",
     "sphere",
+    "tetrahedron",
     "torus",
 ]

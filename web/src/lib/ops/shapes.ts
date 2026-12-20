@@ -1,5 +1,6 @@
 /** Shapes with a formula, the alternative to the boat as a start. */
 import { type Box, type NumberParam, type ShapeDef, type Values, type ValuesOf, type Vec3 } from './types';
+import { solid, solidGlsl } from './solids';
 import { AXES, type Axis, num, pick, shape, tidy } from './util';
 
 export const pointing = pick('axis', 'Points along', AXES, 'z');
@@ -49,6 +50,13 @@ export const SHAPES: Record<string, ShapeDef> = {
     glsl: (u) => `return length(p) - ${u(0)};`,
     box: (v) => about([v.radius, v.radius, v.radius])
   }),
+  sector: turned('Sector', [num('radius', 'Radius', 0.5, 60, 0.5, 20), num('angle', 'Opening', 1, 359, 1, 60, '°')],
+    (v) => (v.angle > 180 ? v.radius : v.radius * Math.sin((v.angle * Math.PI) / 360)), (v) => (v.radius - Math.min(0, v.radius * Math.cos((v.angle * Math.PI) / 360))) / 2,
+    // The part of a ball within an angle of its axis. x is from the tip, which sits below the middle of the box.
+    (u) => `float R = ${u(0)}, a = radians(${u(1)}) * .5, c = cos(a), s = sin(a), tip = (min(0., R * c) + R) * .5;
+      vec2 x = vec2(q.x, q.y + tip), rim = R * vec2(s, c); bool within = c * x.x - s * x.y <= 0.;
+      float ball = length(x), d = min(within ? abs(ball - R) : length(x - rim), length(x - rim * clamp(dot(x, rim) / (R * R), 0., 1.)));
+      return within && ball < R ? -d : d;`, 'sector'),
   cylinder: shape({
     label: 'Cylinder',
     params: [num('radius', 'Radius', 0.5, 60, 0.1, 6), num('height', 'Height', 0.5, 150, 0.5, 60), pointing, num('rounding', 'Rounding', 0, 30, 0.1, 0)],
@@ -86,8 +94,46 @@ export const SHAPES: Record<string, ShapeDef> = {
       return k > 0. ? toTriangle(q, vec3(r, 0., 0.), vec3(0., r, 0.), vec3(0., 0., r)) : k;`,
     box: (v) => about([v.radius, v.radius, v.radius])
   }),
-  torus: turned('Torus', [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4)], (v) => v.radius + v.tube, (v) => v.tube,
-    (u) => `return length(vec2(q.x - ${u(0)}, q.y)) - ${u(1)};`, 'torus', (v) => ({ ...v, tube: Math.min(v.tube, tidy(v.radius * 0.95)) })),
+  tetrahedron: shape({
+    label: 'Tetrahedron', params: [num('radius', 'To each corner', 0.5, 80, 0.5, 20)],
+    python: (v) => `tetrahedron(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => solidGlsl('tetrahedron', u(0)),
+    box: (v) => about(solid('tetrahedron').reach.map((x) => x * v.radius))
+  }),
+  dodecahedron: shape({
+    label: 'Dodecahedron', params: [num('radius', 'To each corner', 0.5, 80, 0.5, 20)],
+    python: (v) => `dodecahedron(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => solidGlsl('dodecahedron', u(0)),
+    box: (v) => about(solid('dodecahedron').reach.map((x) => x * v.radius))
+  }),
+  icosahedron: shape({
+    label: 'Icosahedron', params: [num('radius', 'To each corner', 0.5, 80, 0.5, 20)],
+    python: (v) => `icosahedron(${v.radius})`,
+    uniforms: (v) => [v.radius],
+    glsl: (u) => solidGlsl('icosahedron', u(0)),
+    box: (v) => about(solid('icosahedron').reach.map((x) => x * v.radius))
+  }),
+  torus: shape({
+    label: 'Torus',
+    params: [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4), pointing, num('angle', 'Angle', 5, 360, 1, 360, '°')],
+    fit: (v) => {
+      const tube = Math.min(v.tube, tidy(v.radius * 0.95)), most = Math.floor(360 - (Math.asin(tube / v.radius) * 360) / Math.PI);
+      return { ...v, tube, angle: v.angle < 360 ? Math.min(v.angle, most) : 360 };
+    },
+    python: (v) => `torus(${v.radius}, ${v.tube}${v.axis === 'z' ? '' : `, axis="${v.axis}"`}${v.angle < 360 ? `, angle=${v.angle}` : ''})`,
+    uniforms: (v) => [AXES.indexOf(v.axis), v.radius, v.tube, v.angle],
+    // Below 360 degrees an arc centred on x, with round ends: past either end, the distance to that end.
+    glsl: (u) => `vec3 w = axial(p, ${u(0)}); float R = ${u(1)}, a = radians(${u(3)}) * .5; vec2 e = R * vec2(cos(a), sin(a)); float y = abs(w.y);
+      return (${u(3)} >= 360. || e.x * y - e.y * w.x <= 0. ? length(vec2(length(w.xy) - R, w.z)) : length(vec3(w.x - e.x, y - e.y, w.z))) - ${u(2)};`,
+    box: (v) => {
+      const k = AXES.indexOf(v.axis), a = (v.angle * Math.PI) / 360, R = v.radius, t = v.tube;
+      const lo = [a < Math.PI ? R * Math.cos(a) : -R, a < Math.PI / 2 ? -R * Math.sin(a) : -R, 0], hi = [R, a < Math.PI / 2 ? R * Math.sin(a) : R, 0];
+      const world = (l: number[], d: number) => [0, 1, 2].map((i) => l[(i - k + 2) % 3] + d) as Vec3;
+      return { lo: world(lo, -t), hi: world(hi, t) };
+    }
+  }),
   link: shape({
     label: 'Chain link',
     params: [num('length', 'Length', 2, 150, 0.5, 50), num('radius', 'Radius', 1, 60, 0.5, 10), num('tube', 'Tube radius', 0.2, 30, 0.1, 3), pointing],

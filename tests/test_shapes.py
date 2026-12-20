@@ -14,13 +14,17 @@ from benchysdf import (
     capsule,
     cone,
     cylinder,
+    dodecahedron,
     frame,
+    icosahedron,
     link,
     octahedron,
     prism,
     pyramid,
     round_cone,
+    sector,
     sphere,
+    tetrahedron,
     torus,
 )
 
@@ -43,6 +47,18 @@ def _rounded_cylinder(r: float, height: float, k: float) -> float:
     """A cylinder less what rounding its two edges takes off, by Pappus."""
     corner = k * k * (1 - pi / 4)
     return pi * r * r * height - 2 * 2 * pi * ((r - k) * corner + k**3 / 6)
+
+
+def _edge(name: str, r: float) -> float:
+    """The edge of a regular solid whose corners are r from its centre."""
+    return (
+        r
+        * {
+            "tetrahedron": np.sqrt(8 / 3),
+            "icosahedron": 1 / np.sin(2 * pi / 5),
+            "dodecahedron": 4 / (np.sqrt(3) * (1 + np.sqrt(5))),
+        }[name]
+    )
 
 
 SHAPES = {  # with the volume and the size they must have
@@ -72,6 +88,14 @@ SHAPES = {  # with the volume and the size they must have
     "round link": (link(13, 5, 1.5), 2 * pi**2 * 5 * 1.5**2, (13, 13, 3)),
     "octahedron": (octahedron(5, at), 4 / 3 * 125, (10, 10, 10)),
     "pyramid": (pyramid(8, 6, "y", at), 64 * 6 / 3, (8, 6, 8)),
+    "arc of a torus": (torus(10, 2, "y", at, angle=90), pi * 4 * 10 * pi / 2 + 4 / 3 * pi * 8, None),
+    "torus with a gap": (torus(10, 3, angle=300), pi * 9 * 10 * 5 / 3 * pi + 4 / 3 * pi * 27, None),
+    "sector": (sector(10, 60, "x", at), 2 / 3 * pi * 1000 * (1 - np.cos(pi / 6)), None),
+    "half a ball": (sector(10, 180), 2 / 3 * pi * 1000, (20, 20, 10)),
+    "wide sector": (sector(10, 270), 2 / 3 * pi * 1000 * (1 + np.cos(pi / 4)), (20, 20, 10 + 10 * np.cos(pi / 4))),
+    "tetrahedron": (tetrahedron(5, at), _edge("tetrahedron", 5) ** 3 / (6 * np.sqrt(2)), (10 / np.sqrt(3),) * 3),
+    "icosahedron": (icosahedron(5), 5 / 12 * (3 + 5**0.5) * _edge("icosahedron", 5) ** 3, None),
+    "dodecahedron": (dodecahedron(5, at), (15 + 7 * 5**0.5) / 4 * _edge("dodecahedron", 5) ** 3, None),
 }
 
 
@@ -135,6 +159,10 @@ def test_shapes_refuse_nonsense() -> None:
         lambda: link(5, 2, 1),
         lambda: octahedron(0),
         lambda: pyramid(1, -1),
+        lambda: torus(5, 1, angle=400),
+        lambda: torus(5, 2, angle=340),
+        lambda: sector(5, 360),
+        lambda: dodecahedron(-2),
     ):
         with pytest.raises(ValueError, match=r"must be|needs"):
             make()
