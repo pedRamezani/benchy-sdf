@@ -1,8 +1,11 @@
 """Saving STL and 3MF, and the data files that ship with the package."""
 
+from __future__ import annotations
+
 import pathlib
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -15,7 +18,7 @@ from benchysdf import MeshSDF
 from benchysdf._mesh import check_closed, volume
 
 
-def test_export_stl(b, tmp_path):
+def test_export_stl(b: MeshSDF, tmp_path: Path) -> None:
     info = b.stretch(z=0.5).save(tmp_path / "a.stl")
     v = read_stl(tmp_path / "a.stl")
     assert len(v) == info["triangles"] == len(b.F)
@@ -24,7 +27,7 @@ def test_export_stl(b, tmp_path):
     assert info["volume_cm3"] == pytest.approx(volume(b.V, b.F) / 2000, abs=1e-3)
 
 
-def test_export_3mf_roundtrip(b, tmp_path):
+def test_export_3mf_roundtrip(b: MeshSDF, tmp_path: Path) -> None:
     s = b.hollow(1.2).cut("z", 10, "above")
     info = s.save(tmp_path / "a.3mf", voxel=0.5)
     with zipfile.ZipFile(tmp_path / "a.3mf") as z:
@@ -39,14 +42,14 @@ def test_export_3mf_roundtrip(b, tmp_path):
     assert volume(V, F) / 1000 == pytest.approx(info["volume_cm3"], abs=1e-3)
 
 
-def test_export_rejects(b, tmp_path):
+def test_export_rejects(b: MeshSDF, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="cannot write"):
         b.save(tmp_path / "a.obj")
     with pytest.raises(ValueError, match="nothing left"):
         b.inflate(-30).save(tmp_path / "a.stl")
 
 
-def test_data_files_load_on_any_numpy():
+def test_data_files_load_on_any_numpy() -> None:
     """Format 1.0 with plain little-endian dtypes and no pickles: readable since numpy 1.0."""
     for path in (pathlib.Path(benchysdf.__file__).parent / "data").glob("*.npz"):
         with zipfile.ZipFile(path) as z:
@@ -57,8 +60,8 @@ def test_data_files_load_on_any_numpy():
                     assert dtype.str in ("<f8", "<i4", "<f4", "<f2"), name
 
 
-def test_open_mesh_rejected(b):
-    with pytest.raises(ValueError):
+def test_open_mesh_rejected(b: MeshSDF) -> None:
+    with pytest.raises(ValueError, match="not a closed"):
         MeshSDF(b.V, b.F[1:])
     check_closed(b.F)
 

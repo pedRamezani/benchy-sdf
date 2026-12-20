@@ -6,7 +6,14 @@ lines, so the prediction is nearly always right and what is left to store is mos
 Far from the surface, where nobody can see it, the error may be a few units.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import numpy as np
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
 UNIT = 0.002  # mm
 BAND = 150  # exact within this many units of the surface
@@ -14,11 +21,13 @@ FAR = 8  # units between allowed values beyond it
 ESCAPE = -128  # marks a residual that does not fit in one byte and is stored in full elsewhere
 
 
-def step(pred):
+def step(pred: np.ndarray) -> np.ndarray:
     return np.where(np.abs(pred) < BAND, 1, FAR)
 
 
-def encode(samples, stride, known=None, reference=0):
+def encode(
+    samples: ArrayLike, stride: int, known: np.ndarray | None = None, reference: ArrayLike = 0
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """samples: ints (n, x, y, z). Samples at multiples of `stride` are `known`, or stored in full.
 
     reference: ints of the same shape that only help to decide what is near the surface.

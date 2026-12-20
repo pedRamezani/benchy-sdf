@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import ctypes as C
+import ctypes
 import os
 import warnings
 from pathlib import Path
@@ -53,7 +53,7 @@ def load(path: str | os.PathLike[str], *, on_bed: bool = True, wrap: float = 0.0
             and more detail takes longer: 0.1 to 0.2 mm suits a part of 10 cm.
     """
     data = np.fromfile(path, np.uint8)
-    solid = C.c_void_p(core.stl_read(ptr(data), i64(len(data)), C.c_int32(on_bed), C.c_double(wrap)))
+    solid = ctypes.c_void_p(core.stl_read(ptr(data), i64(len(data)), ctypes.c_int32(on_bed), ctypes.c_double(wrap)))
     try:
         if error := core.stl_error(solid).decode():
             hint = "; load(..., wrap=0.2) closes it with a thin skin" if "open surface" in error and not wrap else ""

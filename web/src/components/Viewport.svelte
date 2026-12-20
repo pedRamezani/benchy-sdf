@@ -5,7 +5,8 @@
   import { type Camera, middle } from '../lib/camera';
   import { type Box, type Model, type Op, OPS, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
   import type { Renderer, Slice } from '../lib/renderer';
-  import Handles from './Handles.svelte';
+  import { track } from '../lib/track';
+  import Handles from './handles/Handles.svelte';
 
   let { renderer, subject, model, pipe, slice, covered, base, unit, selected = $bindable(), turn = $bindable(), remember, onfail, onfull, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; base: Box; unit: number; /** What is open for editing. */ selected?: Op | Source; /** Rings to turn the open shape instead of arms to move it. */ turn: boolean; remember: () => void; onfail: (e: unknown) => void; onfull: () => void; canvas?: HTMLCanvasElement } = $props();
 
@@ -16,17 +17,18 @@
   const center = $derived(middle(plan(base, pipe).box));
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const aim = new Tween<Vec3 | undefined>(undefined, { duration: still ? 0 : 320, easing: cubicOut });
-  function hold() { aim.set(aim.current ?? center, { duration: 0 }); }
+  function hold() { void aim.set(aim.current ?? center, { duration: 0 }); }
   async function catchUp() {
     hold();
     const to = center;
     await aim.set(to);
-    if (!selected && aim.target === to) aim.set(undefined, { duration: 0 });
+    if (!selected && aim.target === to) void aim.set(undefined, { duration: 0 });
   }
   /** After a drag: catches up only if no line is open, since an open line keeps the picture still. */
   async function release() { if (!selected) await catchUp(); }
-  $effect(() => { void selected; untrack(catchUp); });
+  $effect(() => { track(selected); untrack(() => void catchUp()); });
   let settle: ReturnType<typeof setTimeout>, pinch = 0;
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- only the pointer handlers read it, nothing is drawn from it
   const pointers = new Map<number, [number, number]>();
 
   // A coarse draft while something moves, the best affordable picture once it rests. Both follow from how
@@ -43,9 +45,12 @@
   $effect(() => {
     const g = ghost;
     untrack(() => {
-      if (g) { ghostly = g; fade.set(1); } else fade.set(0).then(() => { if (!ghost) ghostly = undefined; });
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- ghost may have come back while it faded
+      if (g) { ghostly = g; void fade.set(1); } else void fade.set(0).then(() => { if (!ghost) ghostly = undefined; });
     });
   });
+  // `wanted` and `renderer` change while it waits for the next frame, which the type checker cannot see.
+  /* eslint-disable @typescript-eslint/no-unnecessary-condition */
   async function run() {
     if (running) return;
     running = true;
@@ -68,17 +73,16 @@
     } catch (e) { onfail(e); }
     running = false;
   }
+  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
   function redraw() {
     wanted = 'draft';
-    run();
+    void run();
     clearTimeout(settle);
-    settle = setTimeout(() => { wanted = 'final'; run(); }, 160);
+    settle = setTimeout(() => { wanted = 'final'; void run(); }, 160);
   }
   $effect(() => {
     if (!renderer) return;
-    void subject;
-    void JSON.stringify([model, pipe, cam, slice, covered, aim.current]);
-    void ghostly; void fade.current;
+    track(subject, JSON.stringify([model, pipe, cam, slice, covered, aim.current]), ghostly, fade.current);
     redraw();
   });
   onMount(() => {
@@ -109,15 +113,16 @@
     return () => node.removeEventListener('wheel', on);
   }
   function key(e: KeyboardEvent) {
-    const act: Record<string, () => void> = {
+    const act: Partial<Record<string, () => void>> = {
       ArrowLeft: () => orbit(-0.1, 0), ArrowRight: () => orbit(0.1, 0), ArrowUp: () => orbit(0, 0.1), ArrowDown: () => orbit(0, -0.1),
       '+': () => zoom(0.9), '=': () => zoom(0.9), '-': () => zoom(1.1)
     };
-    if (act[e.key] && !e.metaKey && !e.ctrlKey) { e.preventDefault(); act[e.key](); }
+    const go = act[e.key];
+    if (go && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(); }
   }
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions, a11y_no_interactive_element_to_noninteractive_role -->
+<!-- svelte-ignore a11y_no_interactive_element_to_noninteractive_role -->
 <div class="frame" bind:clientWidth={width} bind:clientHeight={height}>
 <canvas
   bind:this={canvas}

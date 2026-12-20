@@ -26,7 +26,7 @@ export function decode(hash: string, unit = 1): Shape {
 }
 
 function unpack(raw: unknown, unit: number, room: { left: number }): Pipe {
-  const list = Array.isArray(raw) ? raw : [], first = list[0];
+  const list: unknown[] = Array.isArray(raw) ? raw : [], first = list[0];
   let source: Source = MODEL;
   const ops: Op[] = [];
   if (Array.isArray(first) && typeof first[0] === 'string' && Object.hasOwn(SHAPES, first[0])) {
@@ -49,12 +49,12 @@ function unpack(raw: unknown, unit: number, room: { left: number }): Pipe {
   return { source, ops };
 }
 
-function checked(params: Param[], given: any): Values {
+function checked(params: readonly Param[], given: unknown): Values {
   const values: Values = {};
   for (const p of params) {
-    const v = (typeof given === 'object' && given)?.[p.key];
+    const v: unknown = typeof given === 'object' && given ? (given as Record<string, unknown>)[p.key] : undefined;
     if (isNumber(p) && typeof v === 'number' && Number.isFinite(v)) values[p.key] = Math.min(p.max, Math.max(p.min, v));
-    else if (!isNumber(p) && p.options.includes(v)) values[p.key] = v;
+    else if (!isNumber(p) && typeof v === 'string' && p.options.includes(v)) values[p.key] = v;
   }
   return values;
 }

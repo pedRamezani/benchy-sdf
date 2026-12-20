@@ -1,21 +1,27 @@
 /** Shapes with a formula, the alternative to the boat as a start. */
-import { type Box, type Param, type ShapeDef, type Vec3 } from './types';
-import { AXES, num, pick, tidy } from './util';
+import { type Box, type NumberParam, type ShapeDef, type Values, type ValuesOf, type Vec3 } from './types';
+import { AXES, type Axis, num, pick, shape, tidy } from './util';
 
 export const pointing = pick('axis', 'Points along', AXES, 'z');
 export const about = (half: number[]): Box => ({ lo: half.map((x) => -x) as Vec3, hi: half as Vec3 });
 /** A shape around an axis: up to three sizes, then the axis. q.x points away from the axis, q.y along it. */
-export const turned = (label: string, sizes: Param[], radius: (v: any) => number, half: (v: any) => number, glsl: ShapeDef['glsl'], name: string, fit?: ShapeDef['fit']): ShapeDef => ({
-  label, params: [...sizes, pointing], fit,
-  python: (v) => `${name}(${sizes.map((p) => v[p.key]).join(', ')}${v.axis === 'z' ? '' : `, axis="${v.axis}"`})`,
-  uniforms: (v) => [AXES.indexOf(v.axis), ...sizes.map((p) => v[p.key])],
-  glsl: (u) => `vec3 w = axial(p, ${u(0)}); vec2 q = vec2(length(w.xy), w.z); ${glsl((i) => u(1 + i))}`,
-  box: (v) => about(AXES.map((a) => (a === v.axis ? half(v) : radius(v))))
-});
+export const turned = <const S extends readonly NumberParam[]>(
+  label: string, sizes: S, radius: (v: ValuesOf<S>) => number, half: (v: ValuesOf<S>) => number, glsl: ShapeDef['glsl'], name: string,
+  fit?: (v: ValuesOf<S>) => ValuesOf<S>
+): ShapeDef => {
+  const def: ShapeDef<ValuesOf<S> & Values & { axis: Axis }> = {
+    label, params: [...sizes, pointing], ...(fit && { fit }),
+    python: (v) => `${name}(${sizes.map((p) => v[p.key]).join(', ')}${v.axis === 'z' ? '' : `, axis="${v.axis}"`})`,
+    uniforms: (v) => [AXES.indexOf(v.axis), ...sizes.map((p) => Number(v[p.key]))],
+    glsl: (u) => `vec3 w = axial(p, ${u(0)}); vec2 q = vec2(length(w.xy), w.z); ${glsl((i) => u(1 + i))}`,
+    box: (v) => about(AXES.map((a) => (a === v.axis ? half(v) : radius(v))))
+  };
+  return def;
+};
 
 /** Shapes with a formula, all centred on the origin: operations do the placing. Each is also a function in src/benchysdf/shapes.py. */
 export const SHAPES: Record<string, ShapeDef> = {
-  box: {
+  box: shape({
     label: 'Box',
     params: [num('dx', 'Length', 1, 120, 0.5, 20), num('dy', 'Width', 1, 120, 0.5, 20), num('dz', 'Height', 1, 120, 0.5, 20), num('rounding', 'Rounding', 0, 20, 0.1, 0)],
     fit: (v) => ({ ...v, rounding: Math.min(v.rounding, v.dx / 2, v.dy / 2, v.dz / 2) }),
@@ -23,14 +29,14 @@ export const SHAPES: Record<string, ShapeDef> = {
     uniforms: (v) => [v.dx / 2, v.dy / 2, v.dz / 2, v.rounding],
     glsl: (u) => `float r = ${u(3)}; vec3 q = abs(p) - vec3(${u(0)}, ${u(1)}, ${u(2)}) + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r;`,
     box: (v) => about([v.dx / 2, v.dy / 2, v.dz / 2])
-  },
-  sphere: {
+  }),
+  sphere: shape({
     label: 'Sphere', params: [num('radius', 'Radius', 0.5, 60, 0.5, 10)],
     python: (v) => `sphere(${v.radius})`,
     uniforms: (v) => [v.radius],
     glsl: (u) => `return length(p) - ${u(0)};`,
     box: (v) => about([v.radius, v.radius, v.radius])
-  },
+  }),
   cylinder: turned('Cylinder', [num('radius', 'Radius', 0.5, 60, 0.1, 6), num('height', 'Height', 0.5, 150, 0.5, 60)], (v) => v.radius, (v) => v.height / 2,
     (u) => `return corner(vec2(q.x - ${u(0)}, abs(q.y) - ${u(1)} * .5));`, 'cylinder'),
   capsule: turned('Capsule', [num('radius', 'Radius', 0.5, 40, 0.1, 6), num('height', 'Height', 1, 150, 0.5, 40)], (v) => v.radius, (v) => Math.max(v.height / 2, v.radius),

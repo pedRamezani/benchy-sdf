@@ -1,13 +1,13 @@
 /** Exporting STL files and opening your own. */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { build } from './build';
+import { build, type Fixture } from './build';
 import { ball, binary, cube } from './stl';
 import { opening, pick } from './e2e';
 
 opening();
 
-const fixtures = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8'));
+const fixtures = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8')) as Fixture[];
 
 test('a shape can be the start, and exports under its name', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Start from' }).click();
@@ -46,9 +46,9 @@ test('an STL of the boat measures like the CAD model', async ({ page }) => {
   await expect(page.getByText(/, read in/)).toBeVisible({ timeout: 90_000 });
   console.log(await page.getByText(/, read in/).textContent());
   // The file is centred on the bed, the CAD model is not. An offset does not care where the model is.
-  for (const { name, ops, surface } of fixtures.filter((f: any) => ['inflate', 'shell', 'hollow'].includes(f.name))) {
-    const pipe = build({ ops }), moved = surface.map((x: number, i: number) => (i % 3 ? x : x - 0.82466));
-    const all = await page.evaluate(([pipe, moved]) => Array.from((window as any).benchy.renderer.sample(pipe, moved) as Float32Array, Math.abs), [pipe, moved] as any[]);
+  for (const { name, ops, surface } of fixtures.filter((f) => ['inflate', 'shell', 'hollow'].includes(f.name))) {
+    const pipe = build({ ops }), moved = surface.map((x, i) => (i % 3 ? x : x - 0.82466));
+    const all = await page.evaluate(([pipe, moved]) => Array.from(window.benchy!.renderer.sample(pipe, moved), Math.abs), [pipe, moved] as const);
     all.sort((a, b) => a - b);
     const mean = all.reduce((a, b) => a + b) / all.length;
     console.log(name + ': mean ' + mean.toFixed(4) + ' max ' + all.at(-1)!.toFixed(3));
@@ -59,7 +59,7 @@ test('an STL of the boat measures like the CAD model', async ({ page }) => {
 
 test('a small STL: controls fit its size, export works, the boat comes back', async ({ page }) => {
   await page.goto('/#' + encodeURIComponent(JSON.stringify([['twist', { rate: 2 }, 1]])));
-  await page.waitForFunction(() => (window as any).benchy);
+  await page.waitForFunction(() => window.benchy);
   await expect(page.getByText('.twist(2)')).toBeVisible();
   await pick(page, 'bead.stl', binary(ball(4)));
   await expect(page.getByText('load("bead.stl")')).toBeVisible();

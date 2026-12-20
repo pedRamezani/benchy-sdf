@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { bake } from '../src/lib/open';
-import { create, MODEL, params, python, resize, unitFor } from '../src/lib/ops';
+import { type Box, create, MODEL, params, python, resize, unitFor } from '../src/lib/ops';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
 import { fromHalf, Solid } from '../src/lib/solid';
 import { ball, binary, cube } from './stl';
 
-vi.mock('../src/lib/solid.worker?worker&inline', () => ({ default: class {} }));
+vi.mock('../src/lib/solid.worker?worker&inline', () => ({ default: class Stub { terminate() {} } }));
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 const core = new WebAssembly.Module(read('../src/lib/core.wasm'));
 
@@ -30,7 +30,7 @@ test('reads, repairs and refuses files like Python does', () => {
 
 test.each([0.2, 10, 900])('the bricks hold true distances for a ball of radius %d', async (r) => {
   const solid = new Solid(core, binary(ball(r, 96)));
-  const { data } = { data: await bake(solid.info, 2000, async (...a) => solid.blocks(...a), () => {}) };
+  const { data } = { data: await bake(solid.info, 2000, (...a) => Promise.resolve(solid.blocks(...a)), () => {}) };
   expect(data.count).toBeGreaterThan(1000);
   expect(data.count).toBeLessThanOrEqual(2400);
   const { dim, size, origin, B } = data, M = B + 1, index = data.variants.original.index, voxel = size / B;
@@ -50,7 +50,7 @@ test.each([0.2, 10, 900])('the bricks hold true distances for a ball of radius %
 });
 
 test('controls, examples and links follow the size of the model', () => {
-  const box = (s: number) => ({ lo: [0, 0, 0], hi: [60 * s, 31 * s, 48 * s] }) as any;
+  const box = (s: number): Box => ({ lo: [0, 0, 0], hi: [60 * s, 31 * s, 48 * s] });
   expect([0.04, 0.3, 1, 1.9, 4, 12].map((s) => unitFor(box(s)))).toEqual([0.05, 0.2, 1, 2, 5, 10]);
   expect(params('inflate', 10)[0]).toMatchObject({ min: -15, max: 40, step: 0.5, value: 5 });
   expect(params('twist', 10)[0]).toMatchObject({ max: 0.4, value: 0.15 });
@@ -62,7 +62,7 @@ test('controls, examples and links follow the size of the model', () => {
 });
 
 test('the program loads the file by name, whatever the name is', () => {
-  const base = { lo: [0, 0, 0], hi: [1, 1, 1] } as any, code = python(base, { source: MODEL, ops: [create('twist')] }, 'original', 'my "part".STL');
+  const base: Box = { lo: [0, 0, 0], hi: [1, 1, 1] }, code = python(base, { source: MODEL, ops: [create('twist')] }, 'original', 'my "part".STL');
   expect(code).toContain('from benchysdf import load\n');
   expect(code).toContain('    load("my \\"part\\".STL")\n    .twist(1.5)\n');
   expect(code).toContain('shape.save("my \\"part\\"-sdf.3mf")');

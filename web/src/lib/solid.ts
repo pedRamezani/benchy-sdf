@@ -1,9 +1,24 @@
 /** The C++ core as WebAssembly: one STL file, read and repaired exactly as load() in Python does. */
 export interface Info { vertices: number; triangles: number; holes: number; flipped: number; area: number; lo: number[]; hi: number[]; /** The skin it was closed with, in mm, or 0. */ wrapped: number }
 
+/** What the core exports. Pointers are numbers, sizes BigInts. */
+interface Core {
+  memory: WebAssembly.Memory;
+  _initialize(): void;
+  malloc(bytes: number): number;
+  free(at: number): void;
+  stl_read(at: number, length: bigint, onBed: number, skin: number): number;
+  stl_error(solid: number): number;
+  stl_info(solid: number, out: number): void;
+  stl_copy(solid: number, vertices: number, faces: number): void;
+  stl_mesh(solid: number): number;
+  stl_free(solid: number): void;
+  mesh_blocks(mesh: number, origin: number, step: number, at: number, count: bigint, dim: number, out: number): void;
+}
+
 export class Solid {
   readonly info: Info;
-  private core: any;
+  private core: Core;
   private mesh: number;
   /** After wrapping: the result as a binary STL, so other workers can read it instead of wrapping again. */
   readonly closed?: Uint8Array;
@@ -13,7 +28,7 @@ export class Solid {
     // The C++ library names a few system calls for printing; nothing here prints.
     const imports: Record<string, Record<string, () => number>> = {};
     for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ??= {})[i.name] = () => 0;
-    const core = (this.core = new WebAssembly.Instance(module, imports).exports as any);
+    const core = (this.core = new WebAssembly.Instance(module, imports).exports as unknown as Core);
     core._initialize();
     const at = this.give(file), solid = core.stl_read(at, BigInt(file.length), 1, skin);
     core.free(at);

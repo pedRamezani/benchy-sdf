@@ -4,17 +4,23 @@ uv run --group cad python tools/build_data.py models/3dbenchycad.step [--tol 0.0
 uv run python tools/build_data.py            # re-bake from the existing mesh
 """
 
+from __future__ import annotations
+
 import argparse
 import gzip
 import itertools
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pack
 
 from benchysdf import benchy
 from benchysdf._mesh import check_closed
+
+if TYPE_CHECKING:
+    from OCP.TopoDS import TopoDS_Shape
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "src/benchysdf/data"
@@ -28,7 +34,7 @@ VARIANTS = {
 }
 
 
-def read_step(step):
+def read_step(step: Path) -> TopoDS_Shape:
     from OCP.STEPControl import STEPControl_Reader
 
     reader = STEPControl_Reader()
@@ -37,7 +43,7 @@ def read_step(step):
     return reader.OneShape()
 
 
-def tessellate(shape, tol, angle=0.15):
+def tessellate(shape: TopoDS_Shape, tol: float, angle: float = 0.15) -> tuple[np.ndarray, np.ndarray]:
     from OCP.BRep import BRep_Tool
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
@@ -67,7 +73,7 @@ def tessellate(shape, tol, angle=0.15):
     return v, f
 
 
-def write_web(voxel: float, out: Path):
+def write_web(voxel: float, out: Path) -> None:
     """One file for all variants: gzip of uint32 header length, JSON header, then little-endian arrays.
 
     First the bricks of all variants, packed (see pack.py) with their corners and centres left out
@@ -140,7 +146,7 @@ if __name__ == "__main__":
         import variants
 
         for text, filled in itertools.product((True, False), (False, True)):
-            v, f = tessellate(variants.make(read_step(a.step), text, filled), a.tol)
+            v, f = tessellate(variants.make(read_step(a.step), text=text, filled=filled), a.tol)
             name = "benchy_mesh" + ("" if text else "_plain") + ("_filled" if filled else "")
             np.savez_compressed(DATA / f"{name}.npz", V=v, F=f.astype(np.int32))
             print(f"{name}: {len(v)} vertices, {len(f)} triangles, watertight", flush=True)

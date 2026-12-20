@@ -1,10 +1,10 @@
 /** Operations that move the surface: stretch, twist, bend and the like. */
 import { type Box, type OpDef, type Vec3 } from '../types';
-import { AXES, named, num, pick, rad, smooth, span, stations, tuple } from '../util';
+import { AXES, named, num, op, pick, rad, smooth, span, stations, tuple } from '../util';
 import { carry, folds, path, pinned } from '../../path';
 
-export const DEFORM: Record<string, OpDef> = {
-  stretch: {
+export const DEFORM = {
+  stretch: op({
     label: 'Stretch', group: 'Deform', hint: 'Scale each direction on its own',
     params: [num('x', 'Length', 0.4, 2.5, 0.01, 1, '×'), num('y', 'Width', 0.4, 2.5, 0.01, 1, '×'), num('z', 'Height', 0.4, 2.5, 0.01, 1.4, '×')],
     python: (v) => `.stretch(${named(v, AXES, 1)})`,
@@ -13,8 +13,8 @@ export const DEFORM: Record<string, OpDef> = {
     map: (v) => ([x, y, z]) => [x * v.x, y * v.y, z * v.z],
     box: (b, v) => ({ lo: [b.lo[0] * v.x, b.lo[1] * v.y, b.lo[2] * v.z], hi: [b.hi[0] * v.x, b.hi[1] * v.y, b.hi[2] * v.z] }),
     distorts: true
-  },
-  twist: {
+  }),
+  twist: op({
     label: 'Twist', group: 'Deform', hint: 'Turn more with height',
     params: [num('rate', 'Rate', -4, 4, 0.05, 1.5, '°/mm')],
     python: (v) => `.twist(${v.rate})`,
@@ -22,8 +22,8 @@ export const DEFORM: Record<string, OpDef> = {
     glsl: (f, u) => `float k = shear(abs(${u(0)}) * length(p.xy)); p.xy = turn(p.xy, -${u(0)} * p.z); return ${f}(p) * k;`,
     map: (v) => ([x, y, z]) => { const t = rad(v.rate) * z, c = Math.cos(t), s = Math.sin(t); return [c * x - s * y, s * x + c * y, z]; },
     distorts: true
-  },
-  bend: {
+  }),
+  bend: op({
     label: 'Bend', group: 'Deform', hint: 'Curl the length upward into an arc',
     params: [num('degrees', 'Angle', -120, 120, 1, 50, '°')],
     python: (v, b) => `.bend(${v.degrees}, span=(${span(b, 0).join(', ')}))`,
@@ -37,8 +37,8 @@ export const DEFORM: Record<string, OpDef> = {
       return ([x, y, z]) => { const t = (x - m) / r, q = r - z; return [m + q * Math.sin(t), y, r - q * Math.cos(t)]; };
     },
     distorts: true
-  },
-  wave: {
+  }),
+  wave: op({
     label: 'Wave', group: 'Deform', hint: 'Make the whole shape wavy along one axis',
     params: [
       { ...pick('along', 'Runs along', AXES, 'x'), not: 'toward' }, { ...pick('toward', 'Moves', AXES, 'z'), not: 'along' },
@@ -54,8 +54,8 @@ export const DEFORM: Record<string, OpDef> = {
       return out;
     },
     distorts: true
-  },
-  follow: {
+  }),
+  follow: op({
     label: 'Follow a path', group: 'Deform', hint: 'Curve the length along a path, set at three points from back to front',
     // Each point holds its third of the length (pinned, as follow() does), so moving one stretches only the parts beside it.
     params: [
@@ -101,8 +101,8 @@ export const DEFORM: Record<string, OpDef> = {
       return ([x, y, z]) => carry(c, pinned(c, (x - lo) / (hi - lo)), y, z);
     },
     distorts: true
-  },
-  bend_linear: {
+  }),
+  bend_linear: op({
     label: 'Lean', group: 'Deform', hint: 'Shift the top sideways, easing in from the base',
     params: [num('x', 'Forward', -40, 40, 0.5, 12), num('y', 'Sideways', -40, 40, 0.5, 0)],
     python: (v, b) => `.bend_linear(x=${v.x}, y=${v.y}, span=(${span(b, 2).join(', ')}))`,
@@ -111,8 +111,8 @@ export const DEFORM: Record<string, OpDef> = {
       p.xy -= o * t * t * (3. - 2. * t); return ${f}(p) * shear(length(o) * 6. * t * (1. - t) / w);`,
     map: (v, b) => { const [lo, hi] = span(b, 2); return ([x, y, z]) => { const t = smooth((z - lo) / (hi - lo)); return [x + v.x * t, y + v.y * t, z]; }; },
     distorts: true
-  },
-  bend_radial: {
+  }),
+  bend_radial: op({
     label: 'Dish', group: 'Deform', hint: 'Lift or drop with distance from the centre',
     params: [num('dz', 'Lift', -30, 30, 0.5, 10), num('r0', 'Starts at', 0, 30, 0.5, 5), num('r1', 'Complete at', 31, 60, 0.5, 32)],
     python: (v) => `.bend_radial(${v.dz}, r0=${v.r0}, r1=${v.r1})`,
@@ -122,8 +122,8 @@ export const DEFORM: Record<string, OpDef> = {
     map: (v) => ([x, y, z]) => [x, y, z + v.dz * smooth((Math.hypot(x, y) - v.r0) / (v.r1 - v.r0))],
     box: (b, v) => ({ lo: [b.lo[0], b.lo[1], b.lo[2] + Math.min(0, v.dz)], hi: [b.hi[0], b.hi[1], b.hi[2] + Math.max(0, v.dz)] }),
     distorts: true
-  },
-  taper: {
+  }),
+  taper: op({
     label: 'Taper', group: 'Deform', hint: 'Narrow or widen toward the top',
     params: [num('top', 'Top size', 0.2, 2, 0.01, 0.6, '×')],
     python: (v, b) => `.taper(${v.top}, span=(${span(b, 2).join(', ')}))`,
@@ -133,5 +133,5 @@ export const DEFORM: Record<string, OpDef> = {
       return ${f}(vec3(p.xy / s, p.z)) * min(1., s) * shear(abs(g) * length(p.xy) / s);`,
     map: (v, b) => { const [lo, hi] = span(b, 2); return ([x, y, z]) => { const s = 1 + (v.top - 1) * Math.min(1, Math.max(0, (z - lo) / (hi - lo))); return [x * s, y * s, z]; }; },
     distorts: true
-  }
-};
+  })
+} satisfies Record<string, OpDef>;

@@ -1,10 +1,10 @@
 /** Operations that cut, sweep, elongate or mirror the shape. */
 import { type Box, type OpDef } from '../types';
-import { AXES, cutAt, num, pick, route, tuple } from '../util';
+import { AXES, cutAt, num, op, pick, route, tuple } from '../util';
 import { path } from '../../path';
 
-export const CUT: Record<string, OpDef> = {
-  cut: {
+export const CUT = {
+  cut: op({
     label: 'Cut', group: 'Cut and fold', hint: 'Slice flat and keep one side',
     params: [pick('axis', 'Across', AXES, 'z'), num('at', 'Position', -60, 90, 0.1, 10), pick('keep', 'Keep', ['above', 'below'])],
     python: (v) => `.cut("${v.axis}", ${v.at}, keep="${v.keep}")`,
@@ -16,8 +16,8 @@ export const CUT: Record<string, OpDef> = {
       out[v.keep === 'above' ? 'lo' : 'hi'][a] = Math.min(b.hi[a], Math.max(b.lo[a], v.at));
       return out;
     }
-  },
-  sweep: {
+  }),
+  sweep: op({
     label: 'Sweep', group: 'Cut and fold', hint: 'Drag the shape along a path and keep everything it passes through',
     params: [
       num('x', 'End forward', 5, 80, 0.5, 40), num('y', 'End side', -60, 60, 0.5, 0), num('z', 'End up', -60, 60, 0.5, 15),
@@ -44,8 +44,8 @@ export const CUT: Record<string, OpDef> = {
       for (let a = 0; a < 3; a++) { const x = c.map((q) => q[a]); out.lo[a] += Math.min(...x); out.hi[a] += Math.max(...x); }
       return out;
     }
-  },
-  elongate: {
+  }),
+  elongate: op({
     label: 'Elongate', group: 'Cut and fold', hint: 'Cut, pull the halves apart and fill the gap with the cut face, leaving the ends alone',
     // The cut goes through the middle unless moved off it, so links from before the cut could move keep their shape.
     // A cut shows beside the length it opens, and only while that length is there.
@@ -58,8 +58,8 @@ export const CUT: Record<string, OpDef> = {
     uniforms: (v, b) => [v.x / 2, v.y / 2, v.z / 2, ...cutAt(v, b)],
     glsl: (f, u) => `vec3 h = vec3(${u(0)}, ${u(1)}, ${u(2)}); return ${f}(p - clamp(p - vec3(${u(3)}, ${u(4)}, ${u(5)}), -h, h));`,
     box: (b, v) => ({ lo: [b.lo[0] - v.x / 2, b.lo[1] - v.y / 2, b.lo[2] - v.z / 2], hi: [b.hi[0] + v.x / 2, b.hi[1] + v.y / 2, b.hi[2] + v.z / 2] })
-  },
-  symmetrize: {
+  }),
+  symmetrize: op({
     label: 'Mirror half', group: 'Cut and fold', hint: 'Keep one half and reflect it onto the other',
     params: [pick('axis', 'Across', AXES, 'x'), num('at', 'Position', -60, 90, 0.1, 0), pick('keep', 'Keep', ['above', 'below'])],
     python: (v) => `.symmetrize("${v.axis}", ${v.at}, keep="${v.keep}")`,
@@ -72,5 +72,5 @@ export const CUT: Record<string, OpDef> = {
       out.lo[a] = v.at - reach; out.hi[a] = v.at + reach;
       return out;
     }
-  }
-};
+  })
+} satisfies Record<string, OpDef>;

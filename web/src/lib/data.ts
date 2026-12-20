@@ -12,6 +12,11 @@ export interface FieldData {
 }
 
 interface Packing { band: number; far: number }
+/** The JSON at the start of the file that tools/build_data.py writes. */
+interface Header extends Packing {
+  bytes: number[]; dim: Vec3; B: number; bricks: number; unit: number; size: number; origin: Vec3;
+  variants: { name: Model; bounds: [Vec3, Vec3] }[];
+}
 
 /**
  * Reverses encode() in tools/pack.py: every second sample is the average of its neighbours plus a small stored
@@ -52,7 +57,7 @@ function halves(values: Int16Array, unit: number): Uint16Array {
 }
 
 /**
- * Weights for which a cubic spline passes through the given samples, see wide() in shader.ts. Without this it would
+ * Weights for which a cubic spline passes through the given samples, see wide() in shader/glsl.ts. Without this it would
  * round off every bend. Per line this solves (c[i - 1] + 4 c[i] + c[i + 1]) / 6 = s[i] between two ends that stay as they are.
  * That also makes sharp folds ripple, so from `near` to twice that far from the surface it gives way to the samples,
  * which round a fold by a few hundredths of a mm instead.
@@ -84,14 +89,14 @@ export function spline(samples: Uint16Array, dim: number[], near = Infinity): Ui
 /** Layout written by write_web() in tools/build_data.py. */
 export function parse(buf: ArrayBuffer): FieldData {
   const n = new DataView(buf).getUint32(0, true);
-  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as Header;
   let at = 4 + n;
-  const parts = (head.bytes as number[]).map((size) => buf.slice(at, (at += size)));
-  const { dim, B, bricks: count, unit, size, origin } = head, M = B + 1, half = B / 2, fine = dim.map((d: number) => 2 * d + 1);
+  const parts = head.bytes.map((size) => buf.slice(at, (at += size)));
+  const { dim, B, bricks: count, unit, size, origin } = head, M = B + 1, half = B / 2, fine = dim.map((d) => 2 * d + 1);
   const cells = dim[0] * dim[1] * dim[2], nodes = fine[0] * fine[1] * fine[2];
   const bricks = new Int16Array(count * M ** 3);
   let first: Int16Array | undefined, original!: Int32Array, used = 0;
-  const variants = Object.fromEntries(head.variants.map(({ name, bounds: [lo, hi] }: any, v: number) => {
+  const packed = head.variants.map(({ name, bounds: [lo, hi] }, v) => {
     const coarse = new Int16Array(nodes), index = new Int32Array(cells).fill(-1), kind = new Uint8Array(parts[4 + 3 * v]);
     unpack(new Int8Array(parts[2 + 3 * v]), new Int16Array(parts[3 + 3 * v]), coarse, [1, ...fine], 16, false, head, first);
     if (first) for (let i = 0; i < nodes; i++) coarse[i] += first[i];
@@ -104,10 +109,10 @@ export function parse(buf: ArrayBuffer): FieldData {
         bricks[((id * M + i * half) * M + j * half) * M + k * half] = coarse[((2 * x + i) * fine[1] + 2 * y + j) * fine[2] + 2 * z + k];
     }
     if (!first) { first = coarse; original = index; }
-    return [name, { bounds: { lo, hi }, coarse, index }];
-  }));
+    return { name, bounds: { lo, hi }, coarse, index };
+  });
   unpack(new Int8Array(parts[0]), new Int16Array(parts[1]), bricks, [count, M, M, M], half, true, head);
-  for (const v of Object.values<any>(variants)) v.coarse = halves(v.coarse, unit);
+  const variants = Object.fromEntries(packed.map(({ name, bounds, coarse, index }) => [name, { bounds, coarse: halves(coarse, unit), index }]));
   return { dim, B, origin, size, count, bricks: halves(bricks, unit), unit: 1, variants: variants as FieldData['variants'] };
 }
 

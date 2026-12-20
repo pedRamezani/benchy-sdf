@@ -37,8 +37,8 @@ screenshots: ## Retake the README screenshots from the hosted app (or URL=http:/
 	@cd web && node scripts/screenshots.mjs $(URL)
 
 .PHONY: web-test
-web-test: ## Type check and test the web app, including shader against Python
-	@cd web && npm run check && npm test && npm run test:e2e
+web-test: ## Type check, lint and test the web app, including shader against Python
+	@cd web && npm run check && npm run lint && npm test && npm run test:e2e
 
 .PHONY: data
 data: ## Re-bake the field and the web data from the stored mesh

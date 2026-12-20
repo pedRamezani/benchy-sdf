@@ -36,12 +36,12 @@ test('a second shape is placed, shaped and switched off inside its operation', a
 
 test('a dot sits inside its shape, whatever happens to the shape afterwards', async ({ page }) => {
   const base: defs.Box = { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] };
-  for (const id of Object.keys(defs.OPS).filter((id) => defs.OPS[id].map)) {
+  for (const id of Object.keys(defs.OPS).filter((id) => 'map' in defs.OPS[id])) {
     const ball = defs.shape('sphere', { radius: 3 }), placed = defs.create('translate', { x: 14, y: 6, z: 4 });
     // On its own, and inside a larger shape that is deformed as a whole.
     for (const pipe of [{ source: ball, ops: [placed, defs.create(id)] }, { source: defs.shape('box', { dx: 2, dy: 2, dz: 50 }), ops: [defs.create('translate', { x: -20, z: 25 }), defs.create('union', {}, 1, { source: ball, ops: [placed] }), defs.create(id)] }]) {
       const { at } = places(base, pipe).find((p) => p.item === ball)!;
-      const [d] = await page.evaluate(([pipe, at]) => Array.from((window as any).benchy.renderer.sample(pipe, at) as Float32Array), [pipe, at] as any[]);
+      const [d] = await page.evaluate(([pipe, at]) => Array.from(window.benchy!.renderer.sample(pipe, at)), [pipe, at] as const);
       expect.soft(d, id).toBeLessThan(-0.5);
     }
   }
@@ -50,7 +50,7 @@ test('a dot sits inside its shape, whatever happens to the shape afterwards', as
 test('dragging a dot or an arm moves the shape, the code follows and undo takes it back', async ({ page }) => {
   await page.goto('/#' + encodeURIComponent(JSON.stringify([['union', {}, 1, [['sphere', { radius: 8 }], ['stretch', { x: 1.5, z: 1.2 }], ['translate', { x: 0, y: 0, z: 60 }]]]])));
   await page.reload();
-  await page.waitForFunction(() => (window as any).benchy);
+  await page.waitForFunction(() => window.benchy);
   const line = page.getByRole('button', { name: /^Move: / }), dot = page.getByRole('button', { name: 'Place Sphere' });
   const spot = async () => { const b = (await dot.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
   const values = async () => { const code = (await line.textContent())!; return ['x', 'y', 'z'].map((k) => Number(new RegExp(`${k}=([-\\d.]+)`).exec(code)?.[1] ?? 0)); };
@@ -85,7 +85,7 @@ test('dragging a dot or an arm moves the shape, the code follows and undo takes 
 test('rings turn a shape on the spot, and redo brings back what undo took', async ({ page }) => {
   await page.goto('/#' + encodeURIComponent(JSON.stringify([['union', {}, 1, [['capsule', { radius: 6, height: 40, axis: 'x' }], ['translate', { x: 0, y: 0, z: 60 }]]]])));
   await page.reload();
-  await page.waitForFunction(() => (window as any).benchy);
+  await page.waitForFunction(() => window.benchy);
   const dot = page.getByRole('button', { name: 'Place Capsule' }), turn = page.getByRole('button', { name: /^Rotate: / });
   const spot = async () => { const b = (await dot.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
   await dot.click();

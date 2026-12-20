@@ -21,6 +21,10 @@
 - `robust=False` takes the sign from surface normals: 4 times faster, valid only if the mesh never crosses itself. It is used for the original boat and its affine copies.
 - `robust=True` (default) uses the winding number. Re-meshed and deformed surfaces need it.
 
+## Style
+
+- Ruff runs with most rule families on (`pyproject.toml` says which are left out and why), Google-style docstrings, and `ty` checks types; tests and tools are annotated too. Flags are keyword-only (`deform(fn, robust=True)`, `save(path, voxel, on_bed=True)`), so a call always names what a `True` turns on. Silence a rule only on the line, with `# noqa: CODE` and a reason when it is not obvious.
+
 ## Tests
 
 - CI type-checks on Python 3.10 to 3.14, and the lock gives older versions an older NumPy whose stubs type some things differently (a structured `np.dtype` comes out as float64). Locally `make check` sees only one version; check another with `UV_PROJECT_ENVIRONMENT=<tmp dir> uv run --python 3.10 ty check --python <tmp dir> src tests`.

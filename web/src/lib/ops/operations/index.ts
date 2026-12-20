@@ -6,4 +6,8 @@ import { DEFORM } from './deform';
 import { OFFSET } from './offset';
 import { PLACE } from './place';
 
-export const OPS: Record<string, OpDef> = { ...COMBINE, ...DEFORM, ...OFFSET, ...CUT, ...PLACE };
+const ALL = { ...COMBINE, ...DEFORM, ...OFFSET, ...CUT, ...PLACE };
+export const OPS: Record<string, OpDef> = ALL;
+export type OpId = keyof typeof ALL;
+/** The values of one operation, by key, typed as its controls give them. */
+export type ValuesFor<K extends OpId> = Parameters<(typeof ALL)[K]['python']>[0];

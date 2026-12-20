@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
 
 class Path:
@@ -14,7 +19,8 @@ class Path:
     web/src/lib/path.ts is the same construction.
     """
 
-    def __init__(self, points, samples=1024):
+    def __init__(self, points: ArrayLike, samples: int = 1024) -> None:
+        """Run the curve through `points`, sampled at `samples` even steps of length."""
         P = np.asarray(points, float)
         if P.ndim != 2 or P.shape[1] != 3 or len(P) < 2:
             raise ValueError("a path needs at least two (x, y, z) points")
@@ -48,11 +54,11 @@ class Path:
         bend = np.linalg.norm(np.diff(T, axis=0), axis=1).max() / (self.s[1] - self.s[0])
         self.radius = float(1 / bend) if bend > 1e-9 else np.inf
 
-    def _resample(self, s, v):
+    def _resample(self, s: np.ndarray, v: np.ndarray) -> np.ndarray:
         return np.stack([np.interp(self.s, s, v[:, a]) for a in range(3)], 1)
 
     @staticmethod
-    def _carry(X, T):
+    def _carry(X: np.ndarray, T: np.ndarray) -> np.ndarray:
         z = np.array([0.0, 0, 1]) if abs(T[0, 2]) < 0.99 else np.array([-1.0, 0, 0])
         up = np.empty_like(X)
         r = z - (z @ T[0]) * T[0]
@@ -68,7 +74,8 @@ class Path:
             up[i + 1] = r = r / np.linalg.norm(r)
         return up
 
-    def at(self, s, what="position"):
+    def at(self, s: ArrayLike, what: str = "position") -> np.ndarray:
         """Interpolated position, tangent, side or up at distance s along the path."""
         v = getattr(self, what)
+        s = np.asarray(s, float)
         return np.stack([np.interp(s, self.s, v[:, a]) for a in range(3)], -1)

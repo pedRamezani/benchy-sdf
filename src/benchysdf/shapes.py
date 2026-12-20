@@ -5,7 +5,8 @@ They are centred on `center`, and `axis` says which way the long or round ones p
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, TypeAlias
 
 import numpy as np
 
@@ -13,7 +14,16 @@ from benchysdf import _mesh
 from benchysdf._util import AXES, Axis
 from benchysdf.sdf import Field, MeshSDF
 
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
+    from benchysdf._util import Fn
+
 TOLERANCE = 0.005  # mm between a curved surface and its triangles
+Surface: TypeAlias = Callable[[], tuple[np.ndarray, np.ndarray]]
+"""Makes the (vertices, faces) of a shape when they are needed."""
+Profile: TypeAlias = "ArrayLike"
+"""(radius, height) points, in order along the outline of a shape turned about its axis."""
 
 
 class Primitive(Field):
@@ -22,28 +32,30 @@ class Primitive(Field):
     Deforming or saving it therefore keeps edges sharp, where any other Field is re-meshed on a grid.
     """
 
-    def __init__(self, fn, bounds, surface: Callable[[], tuple[np.ndarray, np.ndarray]]):
+    def __init__(self, fn: Fn, bounds: ArrayLike, surface: Surface) -> None:
+        """The field `fn` inside `bounds`, whose triangles `surface` makes."""
         super().__init__(fn, bounds)
         self.exact, self._surface = True, surface
 
-    def mesh(self, voxel=None):
+    def mesh(self, voxel: float = 0.25) -> tuple[np.ndarray, np.ndarray]:  # noqa: ARG002 knows its surface
         """The surface as (vertices, faces), curved parts to within 0.005 mm."""
         return self._surface()
 
-    def to_mesh(self):
+    def to_mesh(self) -> MeshSDF:
+        """The exact field of its own triangles."""
         return MeshSDF(*self._surface(), robust=False)
 
-    def _moved(self, M, o):
+    def _moved(self, M: np.ndarray, o: np.ndarray) -> Primitive:
         f = super()._moved(M, o)
 
-        def surface():
+        def surface() -> tuple[np.ndarray, np.ndarray]:
             V, F = self._surface()
             return V @ M.T + o, F if np.linalg.det(M) > 0 else F[:, ::-1]
 
         return Primitive(f.fn, f.bounds, surface)
 
 
-def _positive(**sizes):
+def _positive(**sizes: ArrayLike) -> None:
     for name, x in sizes.items():
         if not np.all(np.asarray(x) > 0):
             raise ValueError(f"{name} must be larger than 0")
@@ -56,7 +68,7 @@ def _segments(r: float, part: float = 1.0) -> int:
     return 4 * max(2, int(np.ceil(quarters))) if part == 1 else max(2, int(np.ceil(4 * quarters * part)))
 
 
-def _skin(grid: np.ndarray, closed: bool = False) -> tuple[np.ndarray, np.ndarray]:
+def _skin(grid: np.ndarray, *, closed: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Triangles of a (rows, columns, 3) grid of points whose columns go around.
 
     The first and last row are single points, or the rows go around as well (closed).
@@ -70,14 +82,16 @@ def _skin(grid: np.ndarray, closed: bool = False) -> tuple[np.ndarray, np.ndarra
     return V, (F if _mesh.volume(V, F) > 0 else F[:, ::-1]).astype(np.int32)
 
 
-def _turned(profile, around: np.ndarray, center, axis: Axis, closed: bool = False):
+def _turned(
+    profile: Profile, around: np.ndarray, center: ArrayLike, axis: Axis, *, closed: bool = False
+) -> tuple[np.ndarray, np.ndarray]:
     """The surface made by turning (radius, height) points about the axis, with a column at each angle."""
     (r, h), k = np.asarray(profile, float).T, AXES[axis]
     grid = np.empty((len(r), len(around), 3))
     grid[..., k] = h[:, None]
     grid[..., (k + 1) % 3] = r[:, None] * np.cos(around)
     grid[..., (k + 2) % 3] = r[:, None] * np.sin(around)
-    return _skin(grid + np.asarray(center, float), closed)
+    return _skin(grid + np.asarray(center, float), closed=closed)
 
 
 def _circle(r: float) -> np.ndarray:
@@ -85,38 +99,49 @@ def _circle(r: float) -> np.ndarray:
     return np.arange(n) * 2 * np.pi / n
 
 
-def _round(fn, profile, around, center, axis: Axis, radius: float, half: float, closed: bool = False) -> Primitive:
+def _round(
+    fn: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    profile: Callable[[], Profile],
+    around: np.ndarray,
+    center: ArrayLike,
+    axis: Axis,
+    radius: float,
+    half: float,
+    *,
+    closed: bool = False,
+) -> Primitive:
     """A shape around an axis, from fn(distance from the axis, position along it)."""
     c, k = np.asarray(center, float), AXES[axis]
 
-    def f(p):
+    def f(p: np.ndarray) -> np.ndarray:
         q = p - c
         return fn(np.hypot(q[:, (k + 1) % 3], q[:, (k + 2) % 3]), q[:, k])
 
     size = np.full(3, float(radius))
     size[k] = half
-    return Primitive(f, [c - size, c + size], lambda: _turned(profile(), around, c, axis, closed))
+    return Primitive(f, [c - size, c + size], lambda: _turned(profile(), around, c, axis, closed=closed))
 
 
-def _outside(*q):
+def _outside(*sides: np.ndarray) -> np.ndarray:
     """Distance to a corner from how far a point is beyond each of its sides."""
-    q = np.stack(q, 1)
+    q = np.stack(sides, 1)
     return np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(1), 0)
 
 
-def _arc(r, start, stop, at=(0.0, 0.0)):
+def _arc(r: float, start: float, stop: float, at: Sequence[float] = (0.0, 0.0)) -> np.ndarray:
+    """Points around a circle of radius r about `at`, from `start` to `stop` degrees."""
     t = np.radians(np.linspace(start, stop, _segments(r, abs(stop - start) / 360) + 1))
     return np.c_[at[0] + r * np.cos(t), at[1] + r * np.sin(t)]
 
 
-def box(size=(1.0, 1.0, 1.0), center=(0, 0, 0), *, rounding: float = 0.0) -> Primitive:
+def box(size: ArrayLike = (1.0, 1.0, 1.0), center: ArrayLike = (0, 0, 0), *, rounding: float = 0.0) -> Primitive:
     """A box. `size` is one number for a cube, or (x, y, z). `rounding` is the radius of its edges."""
     h, c = np.broadcast_to(np.asarray(size, float), 3) / 2, np.asarray(center, float)
     _positive(size=h)
     if not 0 <= rounding <= h.min() * (1 + 1e-9):
         raise ValueError("rounding must be between 0 and half of the shortest side")
 
-    def surface():
+    def surface() -> tuple[np.ndarray, np.ndarray]:
         n = _segments(rounding, 0.25) if rounding else 1
         # Going round the edge, each quarter belongs to a corner; without a radius it is that corner.
         turn = np.concatenate([np.linspace(0, np.pi / 2, n + 1) + q * np.pi / 2 for q in range(4)])
@@ -132,11 +157,11 @@ def box(size=(1.0, 1.0, 1.0), center=(0, 0, 0), *, rounding: float = 0.0) -> Pri
     return Primitive(lambda p: _outside(*(np.abs(p - c) - h + rounding).T) - rounding, [c - h, c + h], surface)
 
 
-def sphere(radius=1.0, center=(0, 0, 0)) -> Primitive:
+def sphere(radius: float = 1.0, center: ArrayLike = (0, 0, 0)) -> Primitive:
     """A ball."""
     _positive(radius=radius)
 
-    def profile():
+    def profile() -> np.ndarray:
         arc = _arc(radius, -90, 90)
         arc[[0, -1], 0] = 0
         return arc
@@ -144,7 +169,7 @@ def sphere(radius=1.0, center=(0, 0, 0)) -> Primitive:
     return _round(lambda r, h: np.hypot(r, h) - radius, profile, _circle(radius), center, "z", radius, radius)
 
 
-def cylinder(radius=1.0, height=2.0, axis: Axis = "z", center=(0, 0, 0)) -> Primitive:
+def cylinder(radius: float = 1.0, height: float = 2.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)) -> Primitive:
     """A round bar with flat ends."""
     _positive(radius=radius, height=height)
     z = height / 2
@@ -155,12 +180,12 @@ def cylinder(radius=1.0, height=2.0, axis: Axis = "z", center=(0, 0, 0)) -> Prim
     )  # fmt: skip
 
 
-def capsule(radius=1.0, height=4.0, axis: Axis = "z", center=(0, 0, 0)) -> Primitive:
+def capsule(radius: float = 1.0, height: float = 4.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)) -> Primitive:
     """A round bar with round ends. `height` includes them, so twice the radius or less gives a ball."""
     _positive(radius=radius, height=height)
     z = max(height / 2 - radius, 0)
 
-    def profile():
+    def profile() -> np.ndarray:
         arc = np.concatenate([_arc(radius, -90, 0, (0, -z)), _arc(radius, 0, 90, (0, z))])
         arc[[0, -1], 0] = 0
         return arc
@@ -171,14 +196,16 @@ def capsule(radius=1.0, height=4.0, axis: Axis = "z", center=(0, 0, 0)) -> Primi
     )  # fmt: skip
 
 
-def cone(bottom=1.0, top=0.0, height=2.0, axis: Axis = "z", center=(0, 0, 0)) -> Primitive:
+def cone(
+    bottom: float = 1.0, top: float = 0.0, height: float = 2.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)
+) -> Primitive:
     """A cone, cut off flat where `top` is larger than 0. `bottom` and `top` are radii."""
     _positive(height=height)
     if min(bottom, top) < 0 or max(bottom, top) <= 0:
         raise ValueError("bottom and top must be 0 or larger, and not both 0")
     z, slope = height / 2, np.array([top - bottom, height], float)
 
-    def f(r, h):
+    def f(r: np.ndarray, h: np.ndarray) -> np.ndarray:
         # Nearest point on the flat end of that side, and on the slanted wall.
         end = np.stack([r - np.minimum(r, np.where(h < 0, bottom, top)), np.abs(h) - z], 1)
         t = np.clip(((top - r) * slope[0] + (z - h) * slope[1]) / (slope @ slope), 0, 1)
@@ -192,7 +219,9 @@ def cone(bottom=1.0, top=0.0, height=2.0, axis: Axis = "z", center=(0, 0, 0)) ->
     )  # fmt: skip
 
 
-def prism(sides=6, radius=1.0, height=2.0, axis: Axis = "z", center=(0, 0, 0)) -> Primitive:
+def prism(
+    sides: int = 6, radius: float = 1.0, height: float = 2.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)
+) -> Primitive:
     """A bar with a regular polygon as its section.
 
     `radius` goes to the middle of a side, so for a nut it is half the width across the flats.
@@ -203,7 +232,7 @@ def prism(sides=6, radius=1.0, height=2.0, axis: Axis = "z", center=(0, 0, 0)) -
     half, z, c, k = np.pi / sides, height / 2, np.asarray(center, float), AXES[axis]
     corner = radius * np.tan(half)
 
-    def f(p):
+    def f(p: np.ndarray) -> np.ndarray:
         q = p - c
         u, v = q[:, (k + 1) % 3], q[:, (k + 2) % 3]
         # Turned so that the nearest side faces along the first direction.
@@ -219,7 +248,7 @@ def prism(sides=6, radius=1.0, height=2.0, axis: Axis = "z", center=(0, 0, 0)) -
     return Primitive(f, [c - size, c + size], lambda: _turned(ends, around, c, axis))
 
 
-def torus(radius=5.0, tube=1.0, axis: Axis = "z", center=(0, 0, 0)) -> Primitive:
+def torus(radius: float = 5.0, tube: float = 1.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)) -> Primitive:
     """A ring. `radius` goes to the middle of the tube, `tube` is the radius of the tube."""
     _positive(radius=radius, tube=tube)
     if tube >= radius:

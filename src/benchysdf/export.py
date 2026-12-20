@@ -28,6 +28,7 @@ STL_RECORD: np.dtype[np.void] = _RECORD
 
 
 def stl_bytes(V: np.ndarray, F: np.ndarray) -> bytes:
+    """A binary STL."""
     v = V[F].astype("<f4")
     n = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
     rec: np.ndarray[tuple[int], np.dtype[np.void]] = np.zeros(len(F), STL_RECORD)
@@ -55,7 +56,8 @@ def threemf_bytes(V: np.ndarray, F: np.ndarray) -> bytes:
     return out.getvalue()
 
 
-def save(path: str | Path, V: np.ndarray, F: np.ndarray) -> dict:
+def save(path: str | Path, V: np.ndarray, F: np.ndarray) -> dict[str, Any]:
+    """Write .stl or .3mf by the file's extension and say what was written."""
     path = Path(path)
     writers = {".stl": stl_bytes, ".3mf": threemf_bytes}
     if path.suffix.lower() not in writers:

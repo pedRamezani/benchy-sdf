@@ -101,7 +101,7 @@ def wrapped(path: pathlib.Path, rng: np.random.Generator) -> str:
     return f"wrapped: {w:g} mm, {len(s.F)} triangles, {took:.1f} s"
 
 
-def check(path: pathlib.Path, rng: np.random.Generator, wrap: bool = False) -> str:
+def check(path: pathlib.Path, rng: np.random.Generator, *, wrap: bool = False) -> str:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
@@ -145,7 +145,7 @@ def main() -> None:
                     big = int(r.headers.get("Content-Length") or 0) > a.max_mb * 1e6
                     if not big:
                         path.write_bytes(r.read())
-                result = "skipped: too large" if big else check(path, np.random.default_rng(int(i)), a.wrap)
+                result = "skipped: too large" if big else check(path, np.random.default_rng(int(i)), wrap=a.wrap)
             except urllib.error.URLError as e:
                 result = f"skipped: {e.reason}"
             tally[re.sub(r"(wrapped):.*", r"\1", result.split(" at ")[0].split(" by ")[0])] += 1
