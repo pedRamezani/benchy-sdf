@@ -163,6 +163,8 @@
     if (moving) release();
     else if (k === undefined) picked = picked === n ? undefined : n;
   }
+  /** An angle that goes all the way round: a drag carries on past 360° instead of stopping, and the control gets it wrapped. */
+  const turns = (p: NumberParam) => p.unit === '°' && p.min === 0 && p.max === 360;
   /** Where point `n` would be on the screen for other values, tried on a copy so that the shape only changes once they are rounded. */
   function knobShow(n: number) {
     const { trail, knobs: all } = guide, keys = all[n].keys, op = opAt(pipe, trail), ranges = params(op.id, unit) as NumberParam[];
@@ -172,13 +174,20 @@
       const { x, y } = project(at, size, guides(base, still, copy).knobs[n].at);
       return [x, y];
     };
-    const v = keys.map((k) => (k ? Number(op.values[k]) : 0)) as Vec3, s = slopes(show, v, 0.01 * unit);
+    const v = keys.map((k) => (k ? Number(op.values[k]) : 0)) as Vec3, raw = slopes(show, v, 0.01 * unit);
+    // Pixels per mm the point travels, not per unit of the value, so that a value in degrees compares with one in mm.
+    const where = (w: Vec3) => { keys.forEach((k, a) => { if (k) copy.values[k] = w[a]; }); return guides(base, still, copy).knobs[n].at; }, h = 0.01 * unit, here = where(v);
+    const s = raw.map((d, a) => {
+      const moved = Math.hypot(...where(v.map((x, i) => (i === a ? x + h : x)) as Vec3).map((x, i) => x - here[i])) / h;
+      return moved > 1e-9 ? (d.map((c) => c / moved) as Dot) : ([0, 0] as Dot);
+    });
     return { keys, op, show, v, s, long: Math.max(...s.map((d) => Math.hypot(...d)), 1e-9), range: (a: number) => ranges.find((p) => p.key === keys[a])! };
   }
   const knobArms = $derived.by(() => {
     if (picked === undefined || !guide.knobs[picked]) return [];
     const { keys, s, long } = knobShow(picked), { x: cx, y: cy } = project(view, frame, guide.knobs[picked].at);
-    return s.map(([x, y], k) => ({ k, x: (x / long) * ARM, y: (y / long) * ARM, length: (Math.hypot(x, y) / long) * ARM, cx, cy }))
+    const names = guide.knobs[picked].names;
+    return s.map(([x, y], k) => ({ k, x: (x / long) * ARM, y: (y / long) * ARM, length: (Math.hypot(x, y) / long) * ARM, cx, cy, name: names?.[k] ?? AXES[k] }))
       .filter((a) => keys[a.k] && a.length > SHORTEST);
   });
   function knobMover(n: number, k: number | undefined, x0: number, y0: number) {
@@ -187,8 +196,11 @@
     const seen = [0, 1, 2].filter((a) => keys[a] && (Math.hypot(...s[a]) / long) * ARM > SHORTEST);
     const free = k !== undefined ? [k] : seen.length < 3 ? seen : facing(s), from = show(v);
     return (x: number, y: number) => {
-      v = reach(show, v, free, [from[0] + x - x0, from[1] + y - y0], (a, i) => Math.min(range(i).max, Math.max(range(i).min, a)), 0.01 * unit);
-      for (const a of free) op.values[keys[a]!] = Number((Math.round(v[a] / range(a).step) * range(a).step).toPrecision(9)) || 0;
+      v = reach(show, v, free, [from[0] + x - x0, from[1] + y - y0], (a, i) => (turns(range(i)) ? a : Math.min(range(i).max, Math.max(range(i).min, a))), 0.01 * unit);
+      for (const a of free) {
+        const { step } = range(a), w = turns(range(a)) ? ((v[a] % 360) + 360) % 360 : v[a];
+        op.values[keys[a]!] = Number((Math.round(w / step) * step).toPrecision(9)) % (turns(range(a)) ? 360 : Infinity) || 0;
+      }
     };
   }
 </script>
@@ -202,14 +214,14 @@
   {/if}
   {#if picked !== undefined && knobArms.length}
     <svg aria-hidden="true">
-      {#each knobArms as { k, x, y, length, cx, cy } (k)}
+      {#each knobArms as { k, x, y, length, cx, cy, name } (k)}
         <g transform="translate({cx} {cy})">
           <g class="part" class:on={tug?.k === k} role="presentation" data-knob-arm={AXES[k]} onpointerdown={(e) => grabKnob(e, picked!, k)} onpointermove={pullKnob} onlostpointercapture={dropKnob}>
             <path class="grip" d="M0 0L{x} {y}" />
             <path class="edge" d="M0 0L{x} {y}" />
             <path class="line" d="M0 0L{x} {y}" />
             <circle class="tip" cx={x} cy={y} r="5" />
-            <text x={x + (x / length) * 15} y={y + (y / length) * 15}>{AXES[k]}</text>
+            <text x={x + (x / length) * (name.length > 1 ? 12 + name.length * 3.5 : 15)} y={y + (y / length) * 15}>{name}</text>
           </g>
         </g>
       {/each}

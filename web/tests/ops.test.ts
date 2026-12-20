@@ -224,3 +224,18 @@ test('Twist shows the line it turns about, Dish also the rings where its lift st
   expect(d.curves[2][0][2]).toBe(base.lo[2] + 10);
   expect(d.knobs.map((k) => k.keys)).toEqual([['r0', undefined, undefined], ['r1', undefined, 'dz']]);
 });
+
+test('Bend shows its arc with a dot at the end for the angle, Wave its wave with dots on two crests', () => {
+  const bend = create('bend', { degrees: 60 }), b = guides(base, boat(bend), bend);
+  expect(b.knobs.map((k) => k.keys)).toEqual([[undefined, undefined, 'degrees']]);
+  expect(b.knobs[0].at).toEqual(b.curves[0].at(-1));
+  const wave = create('wave', { phase: 350 }), w = guides(base, boat(wave), wave), xs = w.curves[0].map((q) => q[0]);
+  expect(w.knobs.map((k) => k.keys)).toEqual([['phase', undefined, 'amplitude'], ['wavelength', undefined, undefined]]);
+  // Both dots are crests: as high as the wave goes, and on the line, which reaches them.
+  for (const k of w.knobs) {
+    expect(k.at[2]).toBeCloseTo((base.lo[2] + base.hi[2]) / 2 + 3, 6);
+    expect(k.at[0]).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-9);
+    expect(k.at[0]).toBeLessThanOrEqual(Math.max(...xs) + 1e-9);
+  }
+  expect(Math.abs(w.knobs[1].at[0] - w.knobs[0].at[0])).toBeCloseTo(30, 6);
+});

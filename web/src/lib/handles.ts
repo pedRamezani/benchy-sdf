@@ -1,4 +1,5 @@
 import { middle } from './camera';
+import { rad } from './ops/util';
 import { path } from './path';
 import { AXES, type Box, create, cutAt, type Op, OPS, route, stations, type Pipe, plan, type Plan, SHAPES, type Source, type Vec3 } from './ops';
 
@@ -70,7 +71,7 @@ const OVERHANG = 0.08;
 const EDGE = 16;
 
 /** A point of a path that can be dragged: which values hold its x, y and z (none where it cannot move that way). */
-export interface Knob { keys: (string | undefined)[]; label: string; at: Vec3 }
+export interface Knob { keys: (string | undefined)[]; label: string; at: Vec3; /** What its arms are called, where that is not the axis. */ names?: (string | undefined)[] }
 /** What the open operation shows in the view: planes it cuts along, the path it runs on and the points that set it. */
 export interface Guides { faces: Vec3[][]; curves: Vec3[][]; knobs: Knob[]; /** Where the open operation is: its index in each pipe on the way down. */ trail: number[] }
 
@@ -89,6 +90,8 @@ function face(a: number, at: Vec3[number], { lo, hi }: Box, move: Move): Vec3[] 
   return out;
 }
 
+/** Points along a bent or wavy line. */
+const SAMPLES = 96;
 /** Points on a ring. */
 const RING = 64;
 /** The z axis, from a little below the box to a little above it. */
@@ -122,7 +125,33 @@ const GUIDES: Record<string, (v: any, before: Box, after: Box) => Omit<Guides, '
     const z = before.lo[2], ring = (r: number, h: number) => Array.from({ length: RING + 1 }, (_, n) => [r * Math.cos((2 * Math.PI * n) / RING), r * Math.sin((2 * Math.PI * n) / RING), h] as Vec3);
     return {
       faces: [], curves: [upright({ lo: before.lo, hi: [before.hi[0], before.hi[1], before.hi[2] + Math.max(0, v.dz)] }), ring(v.r0, z), ring(v.r1, z + v.dz)],
-      knobs: [{ keys: ['r0', undefined, undefined], label: 'where the lift starts', at: [v.r0, 0, z] }, { keys: ['r1', undefined, 'dz'], label: 'where the lift is complete, and how high', at: [v.r1, 0, z + v.dz] }]
+      knobs: [
+        { keys: ['r0', undefined, undefined], label: 'where the lift starts', at: [v.r0, 0, z], names: ['radius'] },
+        { keys: ['r1', undefined, 'dz'], label: 'where the lift is complete, and how high', at: [v.r1, 0, z + v.dz], names: ['radius', undefined, 'lift'] }
+      ]
+    };
+  },
+  // The arc the bottom of the length curls into; the dot at its end sets the angle.
+  bend: (v, before) => {
+    const map = OPS.bend.map!(v, before) ?? ((q: Vec3) => q), [lo, hi] = [before.lo[0], before.hi[0]], z = before.lo[2];
+    const arc = Array.from({ length: SAMPLES + 1 }, (_, n) => map([lo + ((hi - lo) * n) / SAMPLES, 0, z]));
+    return { faces: [], curves: [arc], knobs: [{ keys: [undefined, undefined, 'degrees'], label: 'the end of the bend', at: arc[SAMPLES], names: [undefined, undefined, 'angle'] }] };
+  },
+  // The wave through the middle of the shape. A dot on the crest nearest the middle shifts it along and sets its
+  // height; one on the neighbouring crest that is more inside the shape sets the length. The line reaches both.
+  wave: (v, before) => {
+    const a = AXES.indexOf(v.along), b = AXES.indexOf(v.toward), m = middle(before), map = OPS.wave.map!(v, before)!, [lo, hi] = [before.lo[a], before.hi[a]];
+    const at = (x: number) => map(m.map((c, i) => (i === a ? x : c)) as Vec3), L = v.wavelength;
+    // sin(2 pi x / L + phase) is 1 at a crest. Which crest depends on the length only, so that the dot moves smoothly
+    // with the shift while it is dragged, even past 360°.
+    const crest = L / 4 - (rad(v.phase) / (2 * Math.PI)) * L + Math.round((m[a] - L / 4) / L) * L;
+    const next = crest + (hi - crest >= crest - lo ? L : -L), from = Math.min(lo, next), to = Math.max(hi, next);
+    const knob = (x: number, keys: [string, string?], label: string, names: [string, string?]): Knob => ({
+      keys: AXES.map((_, i) => (i === a ? keys[0] : i === b ? keys[1] : undefined)), label, at: at(x), names: AXES.map((_, i) => (i === a ? names[0] : i === b ? names[1] : undefined))
+    });
+    return {
+      faces: [], curves: [Array.from({ length: SAMPLES + 1 }, (_, n) => at(from + ((to - from) * n) / SAMPLES))],
+      knobs: [knob(crest, ['phase', 'amplitude'], 'a crest of the wave', ['shift', 'height']), knob(next, ['wavelength'], 'the next crest', ['length'])]
     };
   },
   cut: (v, before) => plane(v, before),
