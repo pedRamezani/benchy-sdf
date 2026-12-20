@@ -1,0 +1,7 @@
+// Cloudflare Workers Builds deploys web/ from this file: main to benchysdf.fyi, other branches as previews.
+{
+  "name": "benchy-sdf",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "previews": {}
+}
