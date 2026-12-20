@@ -89,15 +89,28 @@ function face(a: number, at: Vec3[number], { lo, hi }: Box, move: Move): Vec3[] 
   return out;
 }
 
+/** A plane across `axis` at `at`, with a dot in its middle that moves it. */
+const plane = (v: any, before: Box): Omit<Guides, 'trail'> => {
+  const a = AXES.indexOf(v.axis), m = middle(before);
+  return { faces: [face(a, v.at, before, (q) => q)], curves: [], knobs: [{ keys: AXES.map((_, i) => (i === a ? 'at' : undefined)), label: 'the plane', at: m.map((x, i) => (i === a ? v.at : x)) as Vec3 }] };
+};
+
 /** What the guides of each operation are, in its own space: `before` is the box it gets, `after` the one it makes. */
 const GUIDES: Record<string, (v: any, before: Box, after: Box) => Omit<Guides, 'trail'>> = {
   // The faces of the two halves, with the gap Elongate fills between them; one pair per axis it lengthens.
+  // A dot in the gap moves the cut, one on each face changes the length.
   elongate: (v, before, after) => {
-    const c = cutAt(v, before);
-    return { faces: AXES.flatMap((k, a) => (v[k] ? [c[a] - v[k] / 2, c[a] + v[k] / 2].map((at) => face(a, at, after, (q) => q)) : [])), curves: [], knobs: [] };
+    const c = cutAt(v, before), m = middle(after), out: Omit<Guides, 'trail'> = { faces: [], curves: [], knobs: [] };
+    AXES.forEach((k, a) => {
+      if (!v[k]) return;
+      const on = (at: number, key: string, label: string) => ({ keys: AXES.map((_, i) => (i === a ? key : undefined)), label, at: m.map((x, i) => (i === a ? at : x)) as Vec3 });
+      for (const at of [c[a] - v[k] / 2, c[a] + v[k] / 2]) out.faces.push(face(a, at, after, (q) => q));
+      out.knobs.push(on(c[a], `c${k}`, `the cut along ${k}`), on(c[a] - v[k] / 2, k, `a face of the gap along ${k}`), on(c[a] + v[k] / 2, k, `a face of the gap along ${k}`));
+    });
+    return out;
   },
-  cut: (v, before) => ({ faces: [face(AXES.indexOf(v.axis), v.at, before, (q) => q)], curves: [], knobs: [] }),
-  symmetrize: (v, before) => ({ faces: [face(AXES.indexOf(v.axis), v.at, before, (q) => q)], curves: [], knobs: [] }),
+  cut: (v, before) => plane(v, before),
+  symmetrize: (v, before) => plane(v, before),
   // Where the middle of the shape travels.
   sweep: (v, before) => {
     const m = middle(before), at = (q: Vec3) => q.map((x, i) => x + m[i]) as Vec3;

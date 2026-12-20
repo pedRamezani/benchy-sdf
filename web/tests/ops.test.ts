@@ -205,3 +205,12 @@ test('an open operation that throws part away adds the shape without it to the s
   expect(field(p).source).not.toContain('ghost');
   expect(field(plan(base, boat(twist)), cut).source).not.toContain('ghost');
 });
+
+test('planes have dots that move them: Cut and Mirror half along their axis, Elongate its cut and its length', () => {
+  const cut = create('cut', { axis: 'x', at: 7 }), { knobs } = guides(base, boat(cut), cut);
+  expect(knobs.map((k) => k.keys)).toEqual([['at', undefined, undefined]]);
+  expect(knobs[0].at[0]).toBe(7);
+  const op = create('elongate', { x: 20, cx: -10 }), e = guides(base, boat(op), op), mid = (base.lo[0] + base.hi[0]) / 2;
+  expect(e.knobs.map((k) => k.keys[0])).toEqual(['cx', 'x', 'x']);
+  expect(e.knobs.map((k) => k.at[0])).toEqual([-10, -20, 0].map((d) => expect.closeTo(Math.round(mid * 100) / 100 + d, 6)));
+});
