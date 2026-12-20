@@ -107,3 +107,12 @@ Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=
 ## In the app
 
 Open [benchysdf.fyi](https://benchysdf.fyi/). Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out.
+
+While an operation is open, the preview shows what it works with, and the view keeps still until you close it:
+
+- **Planes** for Cut, Mirror half and Elongate, with a dot that moves each one.
+- **Paths** for Sweep and Follow a path, with a dot on each point.
+- **Rings and lines** for Dish and Twist, the arc of a Bend and the crests of a Wave.
+- **What is thrown away**, see-through, for Cut, Mirror half, Subtract and Keep the overlap.
+
+The point under the pointer shows an arm for each value it sets. Pointing at a dot or an arm lights up its control in the panel, and pointing at a control lights up its arm. Dragging a dot follows the pointer; a drag that starts along an arm changes that value alone, and Shift always does. A focused dot also takes the arrow keys: left and right for its first value, up and down for its last, one step of the control at a time, or ten with Shift.
