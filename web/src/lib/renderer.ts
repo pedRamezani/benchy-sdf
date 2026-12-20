@@ -1,17 +1,14 @@
 import { type Camera, look, middle } from './camera';
 import { type FieldData, spline } from './data';
+import { compile, finished, type Program, texture3D } from './gl';
+import { extent, measure, type Measured } from './measure';
 import { type Box, MAX_SLOTS, type Model, type Op, type Pipe, plan, without, type Plan, type Vec3 } from './ops';
 import { NODES } from './path';
-import { field, type Grid, MAX_GRIDS, MEASURE, paths, SAMPLE, uniforms, VERTEX, VIEW } from './shader';
+import { field, type Grid, MAX_GRIDS, MEASURE, paths, SAMPLE, uniforms, VIEW } from './shader';
 
 export interface Slice { on: boolean; axis: number; at: number }
-/** Distances measured for a part of a shape, and what they were measured for. */
-interface Measured { key: string; source: string; program: Program; tex: WebGLTexture; at: number[]; draft: boolean }
-/** Points in one of those grids: enough for a step of about 1 mm on the boat, and a quarter of that while a slider moves. */
-const POINTS = 6e5;
-/** Texture units: the first of those grids, and one for work in progress. 0 to 5 are taken by the rest. */
+/** Texture units: the first grid of measured distances, and one for work in progress. 0 to 5 are taken by the rest. */
 const GRIDS = 6, SPARE = GRIDS + MAX_GRIDS;
-type Program = { id: WebGLProgram; at: Record<string, WebGLUniformLocation | null> };
 
 export class Renderer {
   private gl: WebGL2RenderingContext;
@@ -84,62 +81,13 @@ export class Renderer {
 
   /** Measures the distances a shape needs, unless that was done before. Returns whether there was anything to do. */
   private measure(grids: Grid[], draft = false): boolean {
-    return grids.filter(({ source, part, seam }, i) => {
-      const { gl, data: { unit } } = this, old = this.measured[i], { lo, hi } = part.box;
-      // A seam reaches 1.25 times its width out. Offsets stay below 4 mm.
-      const pad = Math.max(6 * unit, 1.3 * seam), size = lo.map((x, a) => hi[a] - x + 2 * pad);
-      const key = JSON.stringify([this.model, pad, part, source]);
+    return grids.filter((grid, i) => {
+      const { gl, data: { unit } } = this, old = this.measured[i] as Measured | undefined, { key, pad } = extent(grid, this.model, unit);
       if (old?.key === key && (draft || !old.draft)) return false;
-      if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('this GPU cannot measure distances, which this combination needs');
-      const step = Math.max(0.4 * unit, Math.cbrt(size[0] * size[1] * size[2] / (draft ? POINTS / 4 : POINTS))), count = size.map((s) => Math.ceil(s / step) + 1);
-      const at = [...lo.map((x) => x - pad), step], tiles = Math.ceil(Math.sqrt((count[2] * count[1]) / count[0])), w = tiles * count[0], h = Math.ceil(count[2] / tiles) * count[1];
-      const program = old?.source === source ? old.program : this.compile(source + MEASURE, old?.program), { at: u } = program, fb = gl.createFramebuffer();
+      const program = old?.source === grid.source ? old.program : this.compile(grid.source + MEASURE, old?.program);
       if (old) gl.deleteTexture(old.tex);
-      gl.useProgram(program.id);
-      this.feed(u, part);
-      gl.uniform1i(u.spots, SPARE); gl.uniform3iv(u.count, count); gl.uniform1i(u.tiles, tiles); gl.uniform4fv(u.at, at);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.activeTexture(gl.TEXTURE0 + SPARE);
-      let [from, to] = [0, 1].map(() => {
-        const t = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, t);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
-        for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
-        return t;
-      });
-      gl.viewport(0, 0, w, h);
-      const pass = (stage: number, jump: number) => {
-        gl.bindTexture(gl.TEXTURE_2D, from);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0);
-        gl.uniform1i(u.stage, stage); gl.uniform1i(u.jump, jump);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        [from, to] = [to, from];
-      };
-      pass(0, 0);
-      for (let jump = 2 ** Math.ceil(Math.log2(Math.max(...count)) - 1); jump >= 1; jump /= 2) pass(1, jump);
-      pass(1, 1);
-      const tex = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0 + GRIDS + i);
-      gl.bindTexture(gl.TEXTURE_3D, tex);
-      gl.texStorage3D(gl.TEXTURE_3D, 1, gl.getExtension('OES_texture_float_linear') ? gl.RG32F : gl.RG16F, count[0], count[1], count[2]);
-      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.LINEAR);
-      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
-      // The program must not read the texture it is about to write.
-      gl.bindTexture(gl.TEXTURE_3D, null);
-      gl.activeTexture(gl.TEXTURE0 + SPARE);
-      gl.bindTexture(gl.TEXTURE_2D, from);
-      gl.uniform1i(u.stage, 2);
-      gl.viewport(0, 0, count[0], count[1]);
-      for (let z = 0; z < count[2]; z++) {
-        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, z);
-        gl.uniform1i(u.layer, z);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.deleteFramebuffer(fb); gl.deleteTexture(from); gl.deleteTexture(to);
-      gl.activeTexture(gl.TEXTURE0 + GRIDS + i);
-      gl.bindTexture(gl.TEXTURE_3D, tex);
-      this.measured[i] = { key, source, program, tex, at, draft };
+      const { tex, at } = measure(gl, grid, pad, unit, draft, program, () => this.feed(program.at, grid.part), GRIDS + i, SPARE);
+      this.measured[i] = { key, source: grid.source, program, tex, at, draft };
       return true;
     }).length > 0;
   }
@@ -155,34 +103,12 @@ export class Renderer {
   }
 
   private texture(unit: number, format: number, w: number, h: number, d: number, filter: number) {
-    const gl = this.gl;
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    const t = gl.createTexture();
-    this.textures.push(t);
-    gl.bindTexture(gl.TEXTURE_3D, t);
-    gl.texStorage3D(gl.TEXTURE_3D, 1, format, w, h, d);
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
-    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+    this.textures.push(texture3D(this.gl, unit, format, [w, h, d], filter));
   }
 
+  /** A program that reads this model's distance field. */
   private compile(fragment: string, old?: Program): Program {
-    const gl = this.gl, id = gl.createProgram()!;
-    for (const [type, src] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(id, s); gl.deleteShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`shader: ${gl.getShaderInfoLog(s)}`);
-    }
-    gl.linkProgram(id);
-    if (!gl.getProgramParameter(id, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`shader link: ${gl.getProgramInfoLog(id)}`);
-    if (old) gl.deleteProgram(old.id);
-    const at: Program['at'] = {};
-    for (let i = 0; i < gl.getProgramParameter(id, gl.ACTIVE_UNIFORMS); i++) {
-      const name = gl.getActiveUniform(id, i)!.name;
-      at[name.replace('[0]', '')] = gl.getUniformLocation(id, name);
-    }
-    gl.useProgram(id);
-    const d = this.data;
+    const { gl, data: d } = this, { id, at } = compile(gl, fragment, old);
     gl.uniform1i(at.atlas, 0); gl.uniform1i(at.coarse, 1); gl.uniform1i(at.index, 2); gl.uniform1i(at.paths, 5);
     gl.uniform3iv(at.dim, d.dim); gl.uniform3fv(at.origin, d.origin); gl.uniform1f(at.size, d.size); gl.uniform1f(at.unit, d.unit);
     gl.uniform1i(at.B, d.B); gl.uniform1i(at.perRow, Math.ceil(Math.cbrt(d.count)));
@@ -196,14 +122,7 @@ export class Renderer {
   }
 
   /** Milliseconds until the GPU has finished everything asked of it so far. */
-  async finished(): Promise<number> {
-    const gl = this.gl, from = performance.now(), sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
-    if (!sync) return 0;
-    while (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost() && performance.now() - from < 5000) await new Promise((r) => setTimeout(r, 1));
-    gl.deleteSync(sync);
-    return performance.now() - from;
-  }
+  finished(): Promise<number> { return finished(this.gl); }
 
   /** `covered` is how many CSS pixels at the bottom are hidden; the shape is centred in what is left, or the point `aim` is. `pass` counts the pictures of the same view that are averaged to smooth the edges. `draft` allows rougher distances for a shape that just changed. Returns whether this took longer than drawing alone. */
   draw(pipe: Pipe, cam: Camera, slice: Slice, quality: number, covered = 0, aim?: Vec3, pass = 0, draft = false, ghost?: Op, strength = 1): boolean {
