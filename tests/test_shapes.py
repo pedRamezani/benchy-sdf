@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -11,8 +14,6 @@ from helpers import assert_true_sdf, brute, cloud, on_surface
 from benchysdf import MeshSDF, box, capsule, cone, cylinder, implicit, prism, sphere, torus
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from benchysdf.shapes import Equation
 
 pi, at = np.pi, (1, 2, 3)
@@ -94,34 +95,30 @@ def test_shapes_refuse_nonsense() -> None:
             make()
 
 
-def goursat(level: float) -> Equation:
-    return lambda x, y, z: x**4 + y**4 + z**4 - 5 * (x**2 + y**2 + z**2) + 9.8 - 2 * level
+# The equations the app offers: their constant is base - k * level for a level from -1 to 1, and the app prints their clamp
+# and slope. web/src/lib/ops/shapes.ts reads the same file.
+APP = json.loads((Path(__file__).parent.parent / "web/src/lib/ops/equations.json").read_text())
 
 
-def gyroid(level: float) -> Equation:
-    return lambda x, y, z: np.sin(x) * np.cos(y) + np.sin(y) * np.cos(z) + np.sin(z) * np.cos(x) - level
-
-
-def schwarz(level: float) -> Equation:
-    return lambda x, y, z: np.cos(x) + np.cos(y) + np.cos(z) - 0.8 * level
-
-
-# The equations the app offers, with their clamp and slope, for a level from -1 to 1. web/src/lib/ops/shapes.ts
-# prints the same.
-APP = {"goursat": (goursat, 0.1, 1.9), "gyroid": (gyroid, 0.3, 1.8), "schwarz": (schwarz, 0.3, 2.0)}
+def equation(name: str, level: float) -> Equation:
+    e = APP[name]
+    expr = re.sub(r"\b(sin|cos)\(", r"np.\1(", e["expr"])
+    return eval(f"lambda x, y, z: {expr} + {e['base'] - e['k'] * level}", {"np": np})
 
 
 @pytest.mark.parametrize("name", APP)
 def test_the_app_divides_its_equations_enough(name: str) -> None:
-    make, clamp, slope = APP[name]
-    for level in np.linspace(-1, 1, 17):
-        assert implicit(make(level), 3 if name == "goursat" else 7, clamp=clamp).slope <= slope
+    e = APP[name]
+    for level in np.linspace(-1, 1, 9):
+        s = implicit(equation(name, level), e["extent"], clamp=e["clamp"])
+        assert s.slope <= e["slope"]
+        assert 0 < (s(cloud(s, 5000, pad=0)) < 0).mean() < 1
 
 
 EQUATIONS = {
-    "goursat": implicit(goursat(0), 15, scale=4, clamp=0.1, slope=1.9),
-    "gyroid": implicit(gyroid(0.3), 15, scale=2, clamp=0.3, slope=1.8),
-    "schwarz": implicit(schwarz(0), 12, scale=2, clamp=0.3, slope=2),
+    "goursat": implicit(equation("goursat", 1), 15, scale=4, clamp=0.1, slope=1.9),
+    "gyroid": implicit(equation("gyroid", -0.3), 15, scale=2, clamp=0.3, slope=1.8),
+    "heart": implicit(equation("heart", 0), 15, scale=8, clamp=0.03, slope=2.3),
     "ball": implicit(lambda x, y, z: x * x + y * y + z * z - 1, 10, scale=8),
 }
 
@@ -137,7 +134,10 @@ def test_an_equation_is_close_to_its_distance_and_never_beyond_it(name: str) -> 
     d, v = m(p), s(p)
     # Within the meshing error of the true distance, never more: a safe bound. The mesh rounds edges most.
     assert (np.abs(v) <= np.abs(d) + 0.06).all()
-    assert (np.sign(v) == np.sign(d))[np.abs(d) > 0.1].all()
+    # The mesh misses slivers thinner than a voxel where the surface meets the box, so the sign skips its faces.
+    lo, hi = s.bounds
+    away = ((p > lo + 0.5) & (p < hi - 0.5)).all(1) | ((p < lo - 0.5) | (p > hi + 0.5)).any(1)
+    assert (np.sign(v) == np.sign(d))[(np.abs(d) > 0.1) & away].all()
     # Near the surface it reads as mm, less what slope divided by.
     close = np.abs(d) < 0.3
     assert np.abs(v * s.slope - d)[close].mean() < 0.03

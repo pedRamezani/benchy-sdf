@@ -60,8 +60,8 @@ export interface ShapeDef<V extends Values = Values> {
   params: readonly Param[];
   python(v: V): string;
   uniforms(v: V): number[];
-  /** Function body taking `vec3 p`, returning the exact distance (or a safe bound, see `distorts`). */
-  glsl(u: (i: number) => string): string;
+  /** Function body taking `vec3 p`, returning the exact distance (or a safe bound, see `distorts`). Numbers come from `u`; `v` only for choices. */
+  glsl(u: (i: number) => string, v: V): string;
   box(v: V): Box;
   /** Values that cannot be drawn as they are, put right. */
   fit?(v: V): Values;
