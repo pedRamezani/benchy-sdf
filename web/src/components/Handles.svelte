@@ -197,6 +197,22 @@
   }
   /** An angle that goes all the way round: a drag carries on past 360° instead of stopping, and the control gets it wrapped. */
   const turns = (p: NumberParam) => p.unit === '°' && p.min === 0 && p.max === 360;
+  /**
+   * Arrow keys on a focused point: left and right change its first value, up and down its last, Page Up and Page Down
+   * the middle one of three. One step of the control, ten with Shift.
+   */
+  function nudge(e: KeyboardEvent, n: number) {
+    const keys = keysOf(n), by: Record<string, [number, number]> = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowUp: [keys.length - 1, 1], ArrowDown: [keys.length - 1, -1], PageUp: [1, 1], PageDown: [1, -1] };
+    const go = by[e.key];
+    if (!go || !guided || (e.key.startsWith('Page') && keys.length < 3)) return;
+    e.preventDefault();
+    const key = keys[go[0]], p = params(guided.id, unit).find((q) => q.key === key) as NumberParam;
+    const next = Number(guided.values[key]) + go[1] * p.step * (e.shiftKey ? 10 : 1);
+    remember();
+    guided.values[key] = Number((turns(p) ? ((next % 360) + 360) % 360 : Math.min(p.max, Math.max(p.min, next))).toPrecision(9));
+    picked = n;
+    heat(guided, [key]);
+  }
   /** Where point `n` would be on the screen for other values, tried on a copy so that the shape only changes once they are rounded. */
   function knobShow(n: number) {
     const { trail, knobs: all } = guide, keys = all[n].keys, op = opAt(pipe, trail), ranges = params(op.id, unit) as NumberParam[];
@@ -292,7 +308,8 @@
       onclick={(e) => { if (e.detail) return; if (i === active) turn = !turning; else selected = place.item; }} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
   {/each}
   {#each knobs as { n, label, x, y } (n)}
-    <button type="button" class="dot open" data-knob={n} style:translate="{x}px {y}px" aria-label="Move {label}" title="Drag to move {label}" onpointerdown={(e) => grabKnob(e, n)} onpointermove={pullKnob} onlostpointercapture={dropKnob}
+    <button type="button" class="dot open" data-knob={n} style:translate="{x}px {y}px" aria-label="Move {label}" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" title="Drag to move {label}, or use the arrow keys"
+      onkeydown={(e) => nudge(e, n)} onfocus={() => { picked = n; heat(guided, keysOf(n)); }} onblur={() => heat()} onpointerdown={(e) => grabKnob(e, n)} onpointermove={pullKnob} onlostpointercapture={dropKnob}
       onpointerenter={() => { if (tug) return; picked = n; heat(guided, keysOf(n)); }} onpointerleave={() => !tug && heat()}></button>
   {/each}
 </div>
