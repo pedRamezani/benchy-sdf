@@ -45,7 +45,7 @@ This is the solid filled throughout; a print with infill weighs less. Meshes and
 
 ## Shapes to combine
 
-`box`, `sphere`, `cylinder`, `capsule`, `cone`, `prism` and `torus` are exact and take every operation the boat does. Start from one, or put it, with its own operations, inside another shape:
+`box`, `frame` (the edges of a box), `sphere`, `cylinder`, `capsule`, `cone`, `round_cone` (two balls and the cone between them), `prism`, `pyramid`, `octahedron`, `torus` and `link` (a chain link) are exact and take every operation the boat does. `box` and `cylinder` take `rounding=` for round edges. Start from one, or put it, with its own operations, inside another shape:
 
 ```python
 from benchysdf import benchy, box, cylinder, prism

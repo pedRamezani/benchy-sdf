@@ -11,7 +11,7 @@ const fixtures = JSON.parse(readFileSync(new URL('./fixtures.json', import.meta.
 
 test('a shape can be the start, and exports under its name', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Start from' }).click();
-  await page.getByRole('option', { name: 'Box' }).click();
+  await page.getByRole('option', { name: 'Box', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Box: / })).toHaveText('box((20, 20, 20))');
   await expect(page.getByText('from benchysdf import box', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Lettering')).toHaveCount(0);
