@@ -112,16 +112,16 @@ class Warps:
         edge = np.sqrt(8 * 0.005 / max(abs(amplitude) * k * k, 1e-9))
         return self.deform(f, float(np.clip(edge, 0.2, 1.0)))
 
-    def follow(self: SDF, path, span=None, pin=False, max_edge=1.0) -> sdf.MeshSDF:
+    def follow(self: SDF, path, span=None, pin=True, max_edge=1.0) -> sdf.MeshSDF:
         """Curve the shape itself so that its length (x) runs along a path.
 
         path: points the curve runs through, or a Path. `span` (default: the whole length) is the
         stretch of x that covers the path from start to end. The line y = z = 0 lands on the path,
         so a path along the x axis changes nothing. Beyond the ends it continues straight.
         Bends tighter than the shape is wide (see Path.radius) fold it into itself.
-        pin: give each point of the path its own part of the shape, spreading the points evenly over
-        the span, so that moving one point stretches only the parts beside it. Without it the
-        whole length stretches evenly along the path.
+        pin: each point of the path holds its own part of the shape, the points spread evenly over
+        the span, so that moving one point stretches only the parts beside it. With pin=False the
+        whole length stretches evenly along the path instead.
         """
         m, c = self.to_mesh(), path if isinstance(path, Curve) else Curve(path)
         lo, hi = m.bounds[:, 0] if span is None else span

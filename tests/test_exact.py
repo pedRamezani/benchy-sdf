@@ -37,7 +37,7 @@ def test_eikonal_and_closest(b):
         "repeat": lambda s: s.repeat(2, 2),
         "wave": lambda s: s.wave("x", "y", 3, 25),
         "follow": lambda s: s.follow([(-30, 0, 0), (-10, 3, 0), (10, 10, 2), (30, 22, 6)]),
-        "follow_pinned": lambda s: s.follow([(-30, 0, 0), (-10, 3, 0), (10, 10, 2), (30, 22, 18)], pin=True),
+        "follow_even": lambda s: s.follow([(-30, 0, 0), (-10, 3, 0), (10, 10, 2), (30, 22, 18)], pin=False),
     }.items(),
 )
 def test_deformed_is_still_exact(b, name, fn):
@@ -78,10 +78,10 @@ def test_pinned_follow_stretches_only_beside_the_moved_point(b):
     path = [(lo, 0, 0), (lo + w / 3, 0, 0), (lo + 2 * w / 3, 0, 0), (hi + 30, 0, 0)]
     p = cloud(b, 20000)
     stern = (p[:, 0] < lo + w / 2) & (np.abs(b(p)) > 0.1)
-    np.testing.assert_array_equal(np.sign(b.follow(path, pin=True)(p))[stern], np.sign(b(p))[stern])
+    np.testing.assert_array_equal(np.sign(b.follow(path)(p))[stern], np.sign(b(p))[stern])
     # Unpinned, the whole length stretches to the longer path, the stern too.
-    assert (np.sign(b.follow(path)(p))[stern] != np.sign(b(p))[stern]).any()
-    assert b.follow(path, pin=True).bounds[1, 0] == pytest.approx(hi + 30, abs=0.5)
+    assert (np.sign(b.follow(path, pin=False)(p))[stern] != np.sign(b(p))[stern]).any()
+    assert b.follow(path).bounds[1, 0] == pytest.approx(hi + 30, abs=0.5)
 
 
 def test_path_knows_where_its_points_are():

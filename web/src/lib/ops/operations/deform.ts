@@ -57,12 +57,12 @@ export const DEFORM: Record<string, OpDef> = {
   },
   follow: {
     label: 'Follow a path', group: 'Deform', hint: 'Curve the length along a path, set at three points from back to front',
-    // Each point holds its third of the length (pin=True), so moving one stretches only the parts beside it.
+    // Each point holds its third of the length (pinned, as follow() does), so moving one stretches only the parts beside it.
     params: [
       num('y1', 'Side, 1/3', -40, 40, 0.5, 3), num('y2', 'Side, 2/3', -40, 40, 0.5, 10), num('y3', 'Side, end', -40, 40, 0.5, 22),
       num('z1', 'Up, 1/3', -40, 40, 0.5, 0), num('z2', 'Up, 2/3', -40, 40, 0.5, 2), num('z3', 'Up, end', -40, 40, 0.5, 6)
     ],
-    python: (v, b) => `.follow([${stations(v, b).map(tuple).join(', ')}], span=(${span(b, 0).join(', ')}), pin=True)`,
+    python: (v, b) => `.follow([${stations(v, b).map(tuple).join(', ')}], span=(${span(b, 0).join(', ')}))`,
     path: stations,
     warn: (v, b) => folds(path(stations(v, b)), [b.lo[1], b.hi[1]], [b.lo[2], b.hi[2]]) ? 'This bend is tighter than the shape is wide, so it folds into itself on the inside.' : undefined,
     uniforms: (v, b) => {
