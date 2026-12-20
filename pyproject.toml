@@ -75,6 +75,10 @@ fix = true
 select = [
     # flake8-2020
     "YTT",
+    # flake8-annotations: every function says what it takes and returns, tests too
+    "ANN",
+    # flake8-unused-arguments
+    "ARG",
     # flake8-bandit
     "S",
     # flake8-bugbear
@@ -83,8 +87,46 @@ select = [
     "A",
     # flake8-comprehensions
     "C4",
+    # pydocstyle
+    "D",
     # flake8-debugger
     "T10",
+    # eradicate: no commented-out code
+    "ERA",
+    # flake8-boolean-trap: flags are passed by name
+    "FBT",
+    # flynt
+    "FLY",
+    # refurb
+    "FURB",
+    # flake8-import-conventions
+    "ICN",
+    # flake8-implicit-str-concat
+    "ISC",
+    # flake8-logging
+    "LOG",
+    # pep8-naming
+    "N",
+    # perflint
+    "PERF",
+    # flake8-pie
+    "PIE",
+    # pylint
+    "PL",
+    # flake8-pytest-style
+    "PT",
+    # flake8-use-pathlib
+    "PTH",
+    # flake8-return
+    "RET",
+    # flake8-self
+    "SLF",
+    # flake8-print
+    "T20",
+    # flake8-type-checking
+    "TC",
+    # flake8-tidy-imports
+    "TID",
     # flake8-simplify
     "SIM",
     # isort
@@ -113,11 +155,26 @@ ignore = [
     "TRY003",
     # Misreads numpy broadcasting (array + [a, b]) as list concatenation
     "RUF005",
+    # Docstrings say what a function gives ("Distance to ..."), not a command
+    "D401",
+    # What __call__, __or__ and the like do is said in the class or the method they stand for
+    "D105",
+    # Magic numbers: the shapes are built from measured millimetres, which read best inline
+    "PLR2004",
+    # Geometry keeps its maths names: L for a length, R for a radius, P for points
+    "N803", "N806",
+    # Shapes and operations take their dimensions as arguments
+    "PLR0913",
 ]
 
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S"]
-"tools/*" = ["S"]
+# Tests and scripts are named for what they do; docstrings would repeat the name
+"tests/*" = ["S", "D1"]
+# Scripts print, import the optional CAD libraries where they need them, and call those with flags by position
+"tools/*" = ["S", "D1", "T20", "PLC0415", "FBT003"]
 "tools/hatch_build.py" = ["S603"]
 
 [tool.ruff.format]

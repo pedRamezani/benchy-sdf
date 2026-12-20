@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
-import ctypes as C
+import ctypes
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
 _PATH = Path(__file__).with_name("_core.so")
 if not _PATH.exists():
     raise ImportError("The native core is missing. Reinstall with `uv sync --reinstall-package benchysdf`.")
 
-core = C.CDLL(str(_PATH))
-core.mesh_new.restype = core.stl_read.restype = C.c_void_p
-core.stl_error.restype = C.c_char_p
+core = ctypes.CDLL(str(_PATH))
+core.mesh_new.restype = core.stl_read.restype = ctypes.c_void_p
+core.stl_error.restype = ctypes.c_char_p
 for _name in ("stl_free", "stl_info", "stl_copy", "mesh_free", "mesh_query", "mesh_brute", "brick_sample"):
     getattr(core, _name).restype = None
 
-i64 = C.c_int64
+i64 = ctypes.c_int64
 
 
-def ptr(a: np.ndarray) -> C.c_void_p:
-    return a.ctypes.data_as(C.c_void_p)
+def ptr(a: np.ndarray) -> ctypes.c_void_p:
+    """The address of an array's data, to pass to the core."""
+    return a.ctypes.data_as(ctypes.c_void_p)

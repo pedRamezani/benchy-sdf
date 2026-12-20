@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
-def check_closed(F: np.ndarray, manifold: bool = True) -> None:
+
+def check_closed(F: np.ndarray, *, manifold: bool = True) -> None:
     """Raise unless every directed edge appears once and is matched by its reverse.
 
     manifold=False lets surfaces share an edge, as long as it is used equally often in both directions.
@@ -19,6 +24,7 @@ def check_closed(F: np.ndarray, manifold: bool = True) -> None:
 
 
 def volume(V: np.ndarray, F: np.ndarray) -> float:
+    """Enclosed volume, negative if the triangles face inward."""
     v = V[F]
     return float(np.einsum("ij,ij->", v[:, 0], np.cross(v[:, 1], v[:, 2])) / 6)
 
@@ -41,7 +47,8 @@ def moments(V: np.ndarray, F: np.ndarray) -> tuple[float, np.ndarray, np.ndarray
     return float(vol), first + vol * o, second
 
 
-def rotation(axis, degrees: float) -> np.ndarray:
+def rotation(axis: str | ArrayLike, degrees: float) -> np.ndarray:
+    """The 3 x 3 matrix that turns by that many degrees about 'x', 'y', 'z' or any direction."""
     a = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis] if isinstance(axis, str) else axis
     a = np.asarray(a, float) / np.linalg.norm(a)
     k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
@@ -49,7 +56,7 @@ def rotation(axis, degrees: float) -> np.ndarray:
     return np.eye(3) + np.sin(t) * k + (1 - np.cos(t)) * k @ k
 
 
-def subdivide(V, F, max_edge):
+def subdivide(V: np.ndarray, F: np.ndarray, max_edge: float) -> tuple[np.ndarray, np.ndarray]:
     """Split every edge longer than max_edge at its midpoint until none is left (stays watertight)."""
     while True:
         e = np.sort(F[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
@@ -87,7 +94,7 @@ def without_folds(V: np.ndarray, W: np.ndarray, F: np.ndarray) -> np.ndarray:
     A folded triangle makes the surface cross itself, which slicers report as a defect.
     """
 
-    def normals(P):
+    def normals(P: np.ndarray) -> np.ndarray:
         t = P[F]
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
