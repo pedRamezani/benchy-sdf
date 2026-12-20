@@ -5,7 +5,7 @@
   import { type Camera, middle } from '../lib/camera';
   import { type Box, type Model, type Op, OPS, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
   import type { Renderer, Slice } from '../lib/renderer';
-  import Handles from './Handles.svelte';
+  import Handles from './handles/Handles.svelte';
 
   let { renderer, subject, model, pipe, slice, covered, base, unit, selected = $bindable(), turn = $bindable(), remember, onfail, onfull, canvas = $bindable() }: { renderer?: Renderer; /** Changes with the loaded model. */ subject: unknown; model: Model; pipe: Pipe; slice: Slice; covered: number; base: Box; unit: number; /** What is open for editing. */ selected?: Op | Source; /** Rings to turn the open shape instead of arms to move it. */ turn: boolean; remember: () => void; onfail: (e: unknown) => void; onfull: () => void; canvas?: HTMLCanvasElement } = $props();
 
