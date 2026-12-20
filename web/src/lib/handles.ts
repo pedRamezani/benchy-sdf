@@ -171,6 +171,13 @@ const GUIDES: Record<string, (v: any, before: Box, after: Box) => Omit<Guides, '
   }
 };
 
+/** What the panel says about the handles an operation has in the view, if any. */
+export function dragHint(op: Op, before: Box, after: Box): string | undefined {
+  if (op.id === 'translate') return 'Drag the dot in the view, or one of its arms to move along one axis.';
+  const n = GUIDES[op.id]?.(op.values, before, after).knobs.length ?? 0;
+  return n ? `Drag the ${n > 1 ? 'dots' : 'dot'} in the view, or an arm to change one value.` : undefined;
+}
+
 /** The guides of the open operation, carried through the operations after it into the finished shape. */
 export function guides(base: Box, pipe: Pipe, selected?: Source | Op): Guides {
   const out: Guides = { faces: [], curves: [], knobs: [], trail: [] };

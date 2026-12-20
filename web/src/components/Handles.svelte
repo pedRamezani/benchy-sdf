@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { type Camera, type Frame, look, project } from '../lib/camera';
-  import { facing, guides, opAt, opened, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
+  import { heat, hot } from '../lib/hot.svelte';
+  import { facing, guides, opAt, opened, placing, places, put, reach, settle, slopes, type Stance, stance, turned, where } from '../lib/handles';
   import { AXES, type Box, count, MAX_OPS, type NumberParam, type Op, params, type Pipe, plan, type Source, type Vec3 } from '../lib/ops';
 
   /** A dot on every shape that can be moved. The one that is open for editing also gets an arm per axis, or rings to turn it. */
@@ -22,6 +24,12 @@
   const knobs = $derived(guide.knobs.map(({ label, at }, n) => ({ n, label, ...project(view, frame, at) })));
 
   const turning = $derived(turn && !!on?.place.placed);
+  /** The Move that the arms of the open shape set, if there is one yet, so that they light up its controls and the other way round. */
+  const moving = $derived.by(() => {
+    if (!on) return;
+    const item = on.place.placed ? placing(on.place.pipe).at(-1) : (on.place.item as Op);
+    return item?.id === 'translate' ? item : undefined;
+  });
   // Opening the line of a rotation asks for rings, that of a Move for arms.
   $effect(() => { const id = (selected as Op | undefined)?.id; if (id === 'rotate') turn = true; else if (id === 'translate') turn = false; });
 
@@ -136,8 +144,19 @@
    * points almost at the viewer, where a few pixels would be many mm. A tapped point gets an arm per axis it can move along.
    */
   let tug = $state<{ n: number; k?: number; from: Dot; moving: boolean; go: (x: number, y: number) => void }>();
+  // One point at a time shows its arms: the one last under the pointer, or the first, so that they are there to be found.
   let picked = $state<number>();
   $effect(() => { void selected; picked = undefined; });
+  const armed = $derived(knobs.length ? Math.min(picked ?? 0, knobs.length - 1) : undefined);
+  const guided = $derived(guide.knobs.length ? opAt(pipe, guide.trail) : undefined);
+  // A control under the pointer in the panel moves the arms to the point it belongs to.
+  $effect(() => {
+    if (!guided || hot.op !== guided) return;
+    const n = guide.knobs.findIndex((k) => k.keys.some((key) => key && hot.keys.includes(key)));
+    if (n >= 0) untrack(() => (picked = n));
+  });
+  /** The values a point, or one of its arms, sets. */
+  const keysOf = (n: number, k?: number) => (guide.knobs[n]?.keys ?? []).filter((key, a) => key && (k === undefined || a === k)) as string[];
   function grabKnob(e: PointerEvent & { currentTarget: Element }, n: number, k?: number) {
     if (e.button || held || tug) return;
     e.preventDefault();
@@ -153,15 +172,17 @@
       hold();
       tug.moving = true;
       tug.go = knobMover(tug.n, tug.k, ...tug.from);
+      heat(guided, keysOf(tug.n, tug.k));
     }
     tug.go(e.clientX, e.clientY);
   }
   function dropKnob() {
     if (!tug) return;
-    const { moving, n, k } = tug;
+    const { moving, n } = tug;
     tug = undefined;
+    heat();
     if (moving) release();
-    else if (k === undefined) picked = picked === n ? undefined : n;
+    else picked = n;
   }
   /** An angle that goes all the way round: a drag carries on past 360° instead of stopping, and the control gets it wrapped. */
   const turns = (p: NumberParam) => p.unit === '°' && p.min === 0 && p.max === 360;
@@ -184,9 +205,9 @@
     return { keys, op, show, v, s, long: Math.max(...s.map((d) => Math.hypot(...d)), 1e-9), range: (a: number) => ranges.find((p) => p.key === keys[a])! };
   }
   const knobArms = $derived.by(() => {
-    if (picked === undefined || !guide.knobs[picked]) return [];
-    const { keys, s, long } = knobShow(picked), { x: cx, y: cy } = project(view, frame, guide.knobs[picked].at);
-    const names = guide.knobs[picked].names;
+    if (armed === undefined || !guide.knobs[armed]) return [];
+    const { keys, s, long } = knobShow(armed), { x: cx, y: cy } = project(view, frame, guide.knobs[armed].at);
+    const names = guide.knobs[armed].names;
     return s.map(([x, y], k) => ({ k, x: (x / long) * ARM, y: (y / long) * ARM, length: (Math.hypot(x, y) / long) * ARM, cx, cy, name: names?.[k] ?? AXES[k] }))
       .filter((a) => keys[a.k] && a.length > SHORTEST);
   });
@@ -212,11 +233,12 @@
       {#each curves as d, n (n)}<path class="edge" {d} /><path class="line" {d} />{/each}
     </svg>
   {/if}
-  {#if picked !== undefined && knobArms.length}
+  {#if armed !== undefined && knobArms.length}
     <svg aria-hidden="true">
       {#each knobArms as { k, x, y, length, cx, cy, name } (k)}
         <g transform="translate({cx} {cy})">
-          <g class="part" class:on={tug?.k === k} role="presentation" data-knob-arm={AXES[k]} onpointerdown={(e) => grabKnob(e, picked!, k)} onpointermove={pullKnob} onlostpointercapture={dropKnob}>
+          <g class="part" class:on={tug?.k === k || (!tug && hot.op === guided && hot.keys.length === 1 && keysOf(armed!, k)[0] === hot.keys[0])} role="presentation" data-knob-arm={AXES[k]}
+            onpointerdown={(e) => grabKnob(e, armed!, k)} onpointermove={pullKnob} onlostpointercapture={dropKnob} onpointerenter={() => !tug && heat(guided, keysOf(armed!, k))} onpointerleave={() => !tug && heat()}>
             <path class="grip" d="M0 0L{x} {y}" />
             <path class="edge" d="M0 0L{x} {y}" />
             <path class="line" d="M0 0L{x} {y}" />
@@ -231,7 +253,8 @@
     <svg aria-hidden="true">
       <g transform="translate({on.x} {on.y})">
         {#each arms as { k, x, y, length } (k)}
-          <g class="part" class:on={held?.k === k} role="presentation" data-arm={AXES[k]} onpointerdown={(e) => grab(e, on.i, k)} onpointermove={drag} onlostpointercapture={drop}>
+          <g class="part" class:on={held?.k === k || (!held && !!moving && hot.op === moving && hot.keys.includes(AXES[k]))} role="presentation" data-arm={AXES[k]}
+            onpointerdown={(e) => grab(e, on.i, k)} onpointermove={drag} onlostpointercapture={drop} onpointerenter={() => !held && heat(moving, [AXES[k]])} onpointerleave={() => !held && heat()}>
             <path class="grip" d="M0 0L{x} {y}" />
             <path class="edge" d="M0 0L{x} {y}" />
             <path class="line" d="M0 0L{x} {y}" />
@@ -258,7 +281,8 @@
       onclick={(e) => { if (e.detail) return; if (i === active) turn = !turning; else selected = place.item; }} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
   {/each}
   {#each knobs as { n, label, x, y } (n)}
-    <button type="button" class="dot open" data-knob={n} style:translate="{x}px {y}px" aria-label="Move {label}" title="Drag to move {label}, click for an arm per axis" onpointerdown={(e) => grabKnob(e, n)} onpointermove={pullKnob} onlostpointercapture={dropKnob}></button>
+    <button type="button" class="dot open" data-knob={n} style:translate="{x}px {y}px" aria-label="Move {label}" title="Drag to move {label}" onpointerdown={(e) => grabKnob(e, n)} onpointermove={pullKnob} onlostpointercapture={dropKnob}
+      onpointerenter={() => { if (tug) return; picked = n; heat(guided, keysOf(n)); }} onpointerleave={() => !tug && heat()}></button>
   {/each}
 </div>
 

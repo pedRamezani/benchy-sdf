@@ -2,7 +2,8 @@
   import { isNumber, type Param } from '../lib/ops';
   import { wheel } from '../lib/wheel';
 
-  let { param, value, id, onchange, remember }: { param: Param; value: number | string; id: string; onchange: (v: number | string) => void; remember: () => void } = $props();
+  let { param, value, id, onchange, remember, hot = false, onhover }: { param: Param; value: number | string; id: string; onchange: (v: number | string) => void; remember: () => void; /** A handle in the view that sets it is under the pointer. */ hot?: boolean; onhover?: (on: boolean) => void } = $props();
+  const enter = () => onhover?.(true), leave = () => onhover?.(false);
 
   function typed(e: Event & { currentTarget: HTMLInputElement }) {
     if (!isNumber(param)) return;
@@ -18,7 +19,7 @@
 </script>
 
 {#if isNumber(param)}
-  <div class="control">
+  <div class="control" class:hot role="group" aria-label={param.label} onpointerenter={enter} onpointerleave={leave} onfocusin={enter} onfocusout={leave}>
     <label for={id}>{param.label}</label>
     <input {id} name={id} type="range" min={param.min} max={param.max} step={param.step} {value} oninput={(e) => onchange(e.currentTarget.valueAsNumber)} />
     <span class="reading">
@@ -27,7 +28,7 @@
     </span>
   </div>
 {:else}
-  <fieldset class="control">
+  <fieldset class="control" class:hot onpointerenter={enter} onpointerleave={leave} onfocusin={enter} onfocusout={leave}>
     <legend>{param.label}</legend>
     <div class="seg">
       {#each param.options as option (option)}
@@ -40,6 +41,8 @@
 
 <style>
   .control { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 6rem; align-items: center; gap: var(--space-xs); min-height: 40px; margin: 0; padding: 0; border: 0; font-size: var(--text-sm); color: var(--color-ink-2); }
+  /* What a handle in the view sets, while the pointer is on it. */
+  .control.hot label, .control.hot legend { color: var(--color-accent); }
   fieldset.control { grid-template-columns: 5.5rem auto; justify-content: start; }
   legend { float: left; padding: 0; }
   input[type='range'] { width: 100%; height: 32px; margin: 0; cursor: pointer; }
