@@ -195,7 +195,6 @@
       <button type="button" class="btn" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo ({mac ? '⌘Z' : 'Ctrl+Z'})" disabled={!history.past.length} onclick={() => history.undo()}><Icon name="undo" /></button>
       <button type="button" class="btn" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="Redo ({mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})" disabled={!history.ahead.length} onclick={() => history.redo()}><Icon name="redo" /></button>
     </div>
-    {#if !phone}<Keys />{/if}
     <div class="export">
       {#if !phone}{@render details()}{/if}
       <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={download}>
@@ -219,7 +218,7 @@
           <button type="button" class="btn" onclick={() => unclosed && void openFile(unclosed, true)}>Close it with a thin skin</button>
         {/if}
       </div>
-      <Tools bind:slice bind:turn {placeable} {unit} hidden={phone && sheet.stop === 2} />
+      <Tools bind:slice bind:turn {placeable} {unit} hidden={phone && sheet.stop === 2} keys={!phone} />
     </section>
 
     {#if !phone}<Divider {panel} least={LEAST} {most} reset={PANEL} onwiden={widen} />{/if}
