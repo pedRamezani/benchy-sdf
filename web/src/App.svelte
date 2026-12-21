@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Divider from './components/Divider.svelte';
   import Icon from './components/Icon.svelte';
+  import Keys from './components/Keys.svelte';
   import Program from './components/Program.svelte';
   import Select from './components/Select.svelte';
   import Tools from './components/Tools.svelte';
@@ -149,6 +150,7 @@
     own = undefined; note = ''; history.clear(); slice = { ...slice, at: 0 };
     show(parked ?? { model: 'original', ...bare() });
   }
+  const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   function keys(e: KeyboardEvent) {
     if (!(e.metaKey || e.ctrlKey) || (e.target as HTMLElement).matches('input[type=number]')) return;
     const key = e.key.toLowerCase(), back = key === 'z' && !e.shiftKey, forth = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey);
@@ -190,8 +192,8 @@
     <h1>Benchy SDF</h1>
     {#if !phone}{@render examples()}{/if}
     <div class="back">
-      <button type="button" class="btn" aria-label="Undo" title="Undo" disabled={!history.past.length} onclick={() => history.undo()}><Icon name="undo" /></button>
-      <button type="button" class="btn" aria-label="Redo" title="Redo" disabled={!history.ahead.length} onclick={() => history.redo()}><Icon name="redo" /></button>
+      <button type="button" class="btn" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo ({mac ? '⌘Z' : 'Ctrl+Z'})" disabled={!history.past.length} onclick={() => history.undo()}><Icon name="undo" /></button>
+      <button type="button" class="btn" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="Redo ({mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})" disabled={!history.ahead.length} onclick={() => history.redo()}><Icon name="redo" /></button>
     </div>
     <div class="export">
       {#if !phone}{@render details()}{/if}
@@ -216,7 +218,7 @@
           <button type="button" class="btn" onclick={() => unclosed && void openFile(unclosed, true)}>Close it with a thin skin</button>
         {/if}
       </div>
-      <Tools bind:slice bind:turn {placeable} {unit} hidden={phone && sheet.stop === 2} />
+      <Tools bind:slice bind:turn {placeable} {unit} hidden={phone && sheet.stop === 2} keys={!phone} />
     </section>
 
     {#if !phone}<Divider {panel} least={LEAST} {most} reset={PANEL} onwiden={widen} />{/if}
@@ -224,14 +226,14 @@
     <section class="panel" aria-label="Operations">
       <div class="head">
         {#if phone}
-          <h2><button type="button" class="grip" aria-expanded={sheet.stop > 0} onpointerdown={(e) => sheet.grab(e)} onpointermove={(e) => sheet.drag(e)} onpointerup={() => sheet.drop()} onpointercancel={() => sheet.drop()} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sheet.toggle(); } }}>Operations</button></h2>
+          <h2><button type="button" class="grip" aria-expanded={sheet.stop > 0} onpointerdown={(e) => sheet.grab(e)} onpointermove={(e) => sheet.drag(e)} onpointerup={() => sheet.drop()} onpointercancel={() => sheet.drop()} aria-keyshortcuts="ArrowUp ArrowDown Home End" title="Drag, or use the arrow keys, to raise or lower the list" onkeydown={(e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey && sheet.key(e.key)) e.preventDefault(); }}>Operations</button></h2>
         {:else}
           <h2>Python</h2>
         {/if}
         <button type="button" class="btn" onclick={() => void copy()}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
       <div class="scroll" inert={phone && sheet.stop === 0} onfocusin={focused}>
-        {#if phone}<div class="choices">{@render examples()}{@render details()}</div>{/if}
+        {#if phone}<div class="choices">{@render examples()}{@render details()}<Keys /></div>{/if}
         <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
       </div>
     </section>

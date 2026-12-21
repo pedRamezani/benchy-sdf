@@ -33,7 +33,7 @@
 
 <style>
   /* What Places, Knobs and their arms draw, so it looks alike. Browsers ignore touch-action on the parts of an SVG, and a phone then takes a drag for scrolling. */
-  .handles { position: absolute; inset: 0; overflow: clip; pointer-events: none; touch-action: none; }
+  .handles { position: absolute; inset: 0; isolation: isolate; overflow: clip; pointer-events: none; touch-action: none; }
   .handles :global(svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
   .handles :global(path) { fill: none; }
   /* Under the arms and dots, and nothing to grab. */
@@ -46,8 +46,8 @@
   .handles :global(.tip) { fill: var(--color-accent); stroke: var(--color-paper); stroke-width: 2; }
   .handles :global(:is(.part:hover, .part.on) .line) { stroke-width: 4; }
   .handles :global(text) { fill: var(--color-ink); stroke: var(--color-paper); stroke-width: 4; paint-order: stroke; font-family: var(--font-body); font-size: var(--text-sm); text-anchor: middle; dominant-baseline: central; user-select: none; }
-  /* The button is larger than what it shows, so a finger finds it. */
-  .handles :global(.dot) { position: absolute; left: -14px; top: -14px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; pointer-events: auto; cursor: grab; touch-action: none; }
+  /* The button is larger than what it shows, so a finger finds it. Over the arms that start at it. */
+  .handles :global(.dot) { position: absolute; z-index: var(--z-base); left: -14px; top: -14px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; pointer-events: auto; cursor: grab; touch-action: none; }
   .handles :global(.dot::before) { content: ""; width: 10px; height: 10px; border: 2px solid var(--color-paper); border-radius: var(--radius-pill); background: var(--color-ink); box-shadow: 0 0 0 1px var(--color-ink); }
   .handles :global(.dot.open::before) { background: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
   .handles :global(.dot:hover::before) { width: 14px; height: 14px; }

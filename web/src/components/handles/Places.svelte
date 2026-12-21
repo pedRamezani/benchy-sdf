@@ -112,54 +112,104 @@
     }
     if (!pull.go(e.clientX, e.clientY)) onfull();
   }
+  /** After a change: drops the lines that do nothing, and opens the line that was replaced again. */
+  function tidy(i: number) {
+    const place = all[i];
+    if (!place.placed) return;
+    settle(place.pipe, stance(place.pipe), unit, Infinity, true);
+    if (active !== i) selected = place.item;
+  }
   function drop() {
     if (!held) return;
-    const { i, k, moving } = held, tapped = !moving && k === undefined && pull!.was, place = all[i];
+    const { i, k, moving } = held, tapped = !moving && k === undefined && pull!.was;
     held = pull = undefined;
     if (tapped) turn = !turning;
     if (!moving) return;
-    if (place.placed) {
-      settle(place.pipe, stance(place.pipe), unit, Infinity, true);
-      // The line that was open may have been replaced.
-      if (active !== i) selected = place.item;
-    }
+    tidy(i);
     release();
   }
+
+  /** One change from the keyboard to place `i`, which opens it if it was not. */
+  function keyed(e: KeyboardEvent, i: number, change: (room: number) => boolean) {
+    e.preventDefault();
+    remember();
+    hold();
+    if (i !== active) selected = all[i].item;
+    if (!change(MAX_OPS - count(pipe))) { onfull(); return; }
+    tidy(i);
+  }
+  const plain = (e: KeyboardEvent) => !held && !e.metaKey && !e.ctrlKey && !e.altKey;
+  /**
+   * Arrow keys on a dot, as on the dots of an operation: left and right move it along x, up and down along z, Page Up
+   * and Page Down along y. One step of Move, ten with Shift.
+   */
+  function nudge(e: KeyboardEvent, i: number) {
+    const by: Partial<Record<string, [number, number]>> = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowUp: [2, 1], ArrowDown: [2, -1], PageUp: [1, 1], PageDown: [1, -1] };
+    const go = by[e.key];
+    if (!go || !plain(e)) return;
+    const [k, sign] = go, p = params('translate', unit).find((q) => q.key === AXES[k]) as NumberParam;
+    keyed(e, i, (room) => {
+      const v = where(all[i]);
+      v[k] = snap(Math.min(p.max, Math.max(p.min, v[k] + sign * p.step * (e.shiftKey ? 10 : 1))), p);
+      return put(all[i], v, unit, room);
+    });
+  }
+  /** How far the open shape is turned about an axis, in all. */
+  const degrees = (k: number) => (on ? Math.round(stance(on.place.pipe).turns.filter((t) => t.axis === AXES[k]).reduce((a, t) => a + t.degrees, 0) * 10) / 10 : 0);
+  /** Arrow keys on a ring turn about its axis to the next whole degree, or the next 15° with Shift. */
+  function spin(e: KeyboardEvent, k: number) {
+    const dir = ({ ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 } as Partial<Record<string, number>>)[e.key];
+    if (!dir || !on || !plain(e)) return;
+    const { i } = on, place = all[i], first = stance(place.pipe), step = e.shiftKey ? 15 : 1;
+    const had = first.turns.at(-1)?.axis === AXES[k] ? first.turns.at(-1)!.degrees : 0;
+    const to = dir > 0 ? (Math.floor(had / step + 1e-9) + 1) * step : (Math.ceil(had / step - 1e-9) - 1) * step;
+    keyed(e, i, (room) => settle(place.pipe, turned(first, place.hub, AXES[k], to - had, 0.5 * unit), unit, room));
+  }
+  /** The ring that has the focus, which shows its angle and quiets the others. */
+  let ringed = $state<number>();
+  const quiet = (k: number) => (held?.turn ? held.k !== k : ringed !== undefined && !held && ringed !== k);
 </script>
 
+<!-- The dots come first, so that the rings of the open one follow it in the tab order. Only that one is a tab stop. -->
+{#each shown as { place, i, x, y } (i)}
+  {@const name = place.label === 'model' ? 'the model' : place.placed ? place.label : 'this step'}
+  <button type="button" class="dot" class:open={i === active} class:turning={turning && i === active} style:translate="{x}px {y}px" tabindex={i === active ? 0 : -1} aria-label="Place {name}" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown PageUp PageDown"
+    title="Drag to move {name}, or use the arrow keys{i === active && place.placed ? `; click to ${turning ? 'move along an axis' : 'turn it'}` : ''}"
+    onclick={(e) => { if (e.detail) return; if (i === active) turn = !turning; else selected = place.item; }} onkeydown={(e) => nudge(e, i)} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
+{/each}
 {#if on}
-  <svg class:turning aria-hidden="true">
+  <svg class:turning aria-hidden={!turning}>
     <g transform="translate({on.x} {on.y})">
       {#each arms as { k, x, y, length } (k)}
         <Arm {x} {y} {length} name={AXES[k]} on={held?.k === k || (!held && !!moving && hot.op === moving && hot.keys.includes(AXES[k]))} data-arm={AXES[k]}
           onpointerdown={(e) => grab(e, on.i, k)} onpointermove={drag} onlostpointercapture={drop} onpointerenter={() => !held && heat(moving, [AXES[k]])} onpointerleave={() => !held && heat()} />
       {/each}
-      {#each rings as { k, back } (k)}<path class="line behind" class:quiet={held?.turn && held.k !== k} d={back} />{/each}
+      {#each rings as { k, back } (k)}<path class="line behind" class:quiet={quiet(k)} d={back} aria-hidden="true" />{/each}
       {#each rings as { k, front, back, x, y } (k)}
-        <g class="part" class:on={held?.k === k} class:quiet={held?.turn && held.k !== k} role="presentation" data-ring={AXES[k]} onpointerdown={(e) => grab(e, on.i, k)} onpointermove={drag} onlostpointercapture={drop}>
+        {@const turnedBy = degrees(k)}
+        <g class="part" class:on={held?.k === k || ringed === k} class:quiet={quiet(k)} role="slider" tabindex="0" aria-label="Turn about {AXES[k]}" aria-valuemin={-180} aria-valuemax={180} aria-valuenow={turnedBy} aria-valuetext="{turnedBy}°"
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" data-ring={AXES[k]}
+          onpointerdown={(e) => grab(e, on.i, k)} onpointermove={drag} onlostpointercapture={drop} onkeydown={(e) => spin(e, k)} onfocus={() => (ringed = k)} onblur={() => (ringed = undefined)}>
           <path class="grip ring" d={front + back} />
           <path class="edge" d={front} />
           <path class="line" d={front} />
-          <text {x} {y}>{AXES[k]}</text>
+          <text {x} {y} aria-hidden="true">{AXES[k]}</text>
         </g>
       {/each}
-      {#if held?.text}<text class="angle" y={-RING * 1.45}>{held.text}</text>{/if}
+      {#if held?.text || (ringed !== undefined && !held)}<text class="angle" y={-RING * 1.45} aria-hidden="true">{held?.text || `${degrees(ringed!)}°`}</text>{/if}
     </g>
   </svg>
 {/if}
-{#each shown as { place, i, x, y } (i)}
-  {@const name = place.label === 'model' ? 'the model' : place.placed ? place.label : 'this step'}
-  <button type="button" class="dot" class:open={i === active} class:turning={turning && i === active} style:translate="{x}px {y}px" aria-label="Place {name}" title="Drag to move {name}{i === active && place.placed ? `, click to ${turning ? 'move along an axis' : 'turn it'}` : ''}"
-    onclick={(e) => { if (e.detail) return; if (i === active) turn = !turning; else selected = place.item; }} onpointerdown={(e) => grab(e, i)} onpointermove={drag} onlostpointercapture={drop}></button>
-{/each}
 
 <style>
   .behind { opacity: 0.4; }
   .quiet { opacity: 0.2; }
   .grip.ring { stroke-width: 16; }
+  /* The focus shows as the ring itself standing out, like one that is held. */
+  .part:focus-visible { outline: none; }
   .angle { font-size: var(--text-md); font-variant-numeric: tabular-nums; }
   /* A ring seen from the side runs close to the dot, so the dot gives way. */
   svg.turning { z-index: var(--z-base); pointer-events: none; }
-  .dot.turning { z-index: var(--z-base); left: -9px; top: -9px; width: 18px; height: 18px; }
+  .dot.turning { z-index: var(--z-raised); left: -9px; top: -9px; width: 18px; height: 18px; }
   @media (pointer: coarse) { .grip.ring { stroke-width: 26; } }
 </style>
