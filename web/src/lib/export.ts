@@ -1,5 +1,5 @@
 import { FINE, type Stats } from './mesher';
-import type { Ask } from './mesher/worker';
+import type { Ask, Format } from './mesher/worker';
 import MeshWorker from './mesher/worker?worker&inline';
 import type { Model, Pipe } from './ops';
 import type { Renderer } from './renderer';
@@ -7,13 +7,15 @@ import type { Renderer } from './renderer';
 /** g/cm³, the density SDF.mass() assumes. */
 const PLA = 1.24;
 
+export type { Format };
+
 /**
- * The shape as a binary STL, with `voxel` mm detail. A coarse grid finds where the surface is, finer blocks there find
+ * The shape as a binary STL or a 3MF, with `voxel` mm detail. A coarse grid finds where the surface is, finer blocks there find
  * its crossings, and the field's slope at each crossing makes sharp edges come out sharp. Last the worker merges
  * triangles where that changes the surface by less than a tenth of the detail, which flat and gently curved parts
  * allow most. `progress` goes from 0 to 1.
  */
-export async function meshed(renderer: Renderer, model: Model, shape: Pipe, voxel: number, progress: (t: number) => void): Promise<{ file: ArrayBuffer; stats: Stats }> {
+export async function meshed(renderer: Renderer, model: Model, shape: Pipe, voxel: number, format: Format, progress: (t: number) => void): Promise<{ file: ArrayBuffer; stats: Stats }> {
   const w = new MeshWorker();
   const ask = <T,>(message: Ask, transfer: Transferable[]) => new Promise<T>((ok, no) => {
     w.onmessage = ({ data }: MessageEvent<T & { error?: string }>) => (data.error ? no(new Error(data.error)) : ok(data));
@@ -30,7 +32,7 @@ export async function meshed(renderer: Renderer, model: Model, shape: Pipe, voxe
     renderer.use(model);
     const probes = await renderer.probe(shape, points, voxel * 0.02, (t) => progress(0.55 + t * 0.3));
     progress(0.9);
-    return await ask({ probes, tolerance: voxel * 0.1 }, [probes.buffer]);
+    return await ask({ probes, tolerance: voxel * 0.1, format }, [probes.buffer]);
   } finally { w.terminate(); }
 }
 

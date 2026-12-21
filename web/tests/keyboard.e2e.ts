@@ -63,12 +63,12 @@ test('add an operation, change a value, move a dot and download, all from the ke
   await page.keyboard.press('Enter');
   await expect(page.getByRole('combobox', { name: 'Detail' }).locator('[id$=-value]')).toHaveText(/^0\.3 mm$/);
   await expect(page.getByRole('combobox', { name: 'Detail' })).toBeFocused();
-  await tabTo(page, page.getByRole('button', { name: 'Download STL' }));
+  await tabTo(page, page.getByRole('button', { name: 'Download 3MF' }));
   const wait = page.waitForEvent('download');
   await page.keyboard.press('Enter');
   const file = readFileSync(await (await wait).path());
-  expect(file.length).toBe(84 + 50 * file.readUInt32LE(80));
-  expect(file.readUInt32LE(80)).toBeGreaterThan(1000);
+  expect(file.subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04', 'binary')); // a 3MF is a zip
+  expect(file.length).toBeGreaterThan(10_000);
 });
 
 test('Tab goes from the view to the dot of the open line, then the panel, past the dots of the other shapes', async ({ page }) => {

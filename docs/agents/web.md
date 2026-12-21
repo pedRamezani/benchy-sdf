@@ -30,7 +30,21 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - Once the view rests, `Viewport.svelte` averages eight pictures, each shifted by part of a pixel, for smooth edges. Anything new stops that after the current picture.
 - `Viewport.svelte` picks the resolution from the time the GPU took for the last picture. Keep that in mind before adding cost to `map()`: phones run this too.
 - The STL export (`meshed()` in `export.ts`, `mesher/` and its `worker.ts`) samples a coarse grid at 4× the Detail to find the surface, then only the blocks near it at the Detail (the GPU fills each block from its corner: `Renderer.blocks`). Dual contouring with the field's gradient at each crossing (`Renderer.probe`) keeps sharp edges sharp; a cell gets one vertex per piece of surface, so the mesh stays manifold. meshoptimizer then merges triangles within a tenth of the Detail; `merge()` in `mesher/merge.ts` locks vertices where that would pinch two sheets and falls back to the unmerged mesh. A fine grid over the whole box does not fit in memory below 0.1 mm, which is why there is no finer option.
+- **Export** (`slicers.ts`) is a download (STL or 3MF, `threemf.ts` in the mesher writes the same package as Python's `threemf_bytes()`) or a slicer. A slicer gets a link like `orcaslicer://open?file=<https URL>`, so the 3MF is uploaded first and the note shows the link to click: a jump made for the person would come too late after meshing to count as their click, and a browser without the slicer would leave the page. Slicers are offered only where `uploads()` says the page is served by the worker. Only take slicers that fetch from any https host; the comment in `slicers.ts` says where each one's source shows it.
 - After an export, the note gives size, volume, weight in PLA (1.24 g/cm³) and centre of mass, measured on the exported mesh by `stl()` in `mesher/stl.ts`. They should match `SDF.mass()`; the e2e test compares them for the boat.
+
+## Worker and R2
+
+`worker/index.ts` is the Cloudflare Worker in front of the app. `wrangler.jsonc` sends only `/api/*` and `/f/*` to it; everything else is the static `dist/`. `POST /api/files` keeps a 3MF in the R2 bucket `benchy-sdf-files` under 128 random bits and answers its URL; `GET /f/<key>/<name>.3mf` serves it for 15 minutes (`KEEP_MINUTES` in `slicers.ts`, which the page also shows). It refuses what is not a zip, more than 64 MB (`MAX_BYTES`), and more than 10 uploads a minute from one address (the `UPLOADS` rate limit). `Env` types only what it uses, so the tests run it in Node against a bucket kept in a `Map`.
+
+The bucket and its cleanup are made once, by hand, before the first deploy that has the binding (a deploy fails while the bucket is missing):
+
+```sh
+npx wrangler r2 bucket create benchy-sdf-files
+npx wrangler r2 bucket lifecycle add benchy-sdf-files expire-day --expire-days 1   # a day is the shortest R2 allows
+```
+
+`npm run build && npx wrangler dev` serves the app with the worker on localhost:8787 and a local bucket; `npx wrangler deploy --dry-run` checks the config and the bindings.
 
 ## Tests
 

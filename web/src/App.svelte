@@ -15,13 +15,15 @@
   import { type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
+  import { isSlicer, KEEP_MINUTES, link, SLICERS, type Target, targets, upload, uploads } from './lib/slicers';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
   import { HEAD, Sheet } from './lib/sheet.svelte';
 
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state.raw<Renderer>();
   let boat = $state.raw<FieldData>();
-  // The person's own model, while one is open. It is never uploaded and is not part of the URL.
+  // The person's own model, while one is open. It is not part of the URL, and leaves the device only as the mesh that
+  // Open in a slicer uploads.
   let own = $state.raw<Opened>();
   const unit = $derived(own?.data.unit ?? 1);
   const linked = decode(location.hash);
@@ -37,6 +39,18 @@
   let busy = $state(0);
   let note = $state('');
   let copied = $state('');
+  // What the export button makes, remembered between visits. Slicers need an upload, which only the site can take.
+  const canUpload = uploads(location);
+  const choices = targets(canUpload);
+  let target = $state<Target>(choices.find((c) => c.value === localStorage.getItem('benchysdf.target'))?.value ?? '3mf');
+  // The last file sent to a slicer: the note links to it, and offers it as a download if the slicer did not open.
+  let sent = $state.raw<{ href: string; file: Blob; name: string; slicer: string }>();
+  let uploading = $state(false);
+  function aim(t: Target) {
+    target = t; sent = undefined;
+    localStorage.setItem('benchysdf.target', t);
+    note = isSlicer(t) ? `Open in ${SLICERS[t].name} uploads the mesh as a 3MF, kept for ${KEEP_MINUTES} minutes for the slicer to fetch. Nothing else leaves your device.` : '';
+  }
 
   let stage = 'loading the distance field';
   function fail(e: unknown) {
@@ -165,16 +179,29 @@
     setTimeout(() => (copied = ''), 2000);
   }
 
-  async function download() {
+  async function send() {
     if (!renderer || busy) return;
-    busy = 0.01; note = '';
+    busy = 0.01; note = ''; sent = undefined;
+    const to = target, format = to === 'stl' ? 'stl' : '3mf', name = stem(pipe.source, own?.name);
     try {
-      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, (t) => (busy = Math.max(0.01, t)));
+      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, format, (t) => (busy = Math.max(0.01, t)));
       if (!stats.triangles) throw new Error('nothing is left of the shape');
-      await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
-      note = summary(stats);
+      const blob = new Blob([file], { type: `model/${format}` });
+      if (isSlicer(to)) {
+        uploading = true;
+        // A link the person follows, not a jump made for them: meshing can outlast the click that allows a page to open
+        // an app, and a browser without the slicer would leave the page for an error.
+        const href = link(to, await upload(blob, name)), done = { href, file: blob, name: `${name}.3mf`, slicer: SLICERS[to].name };
+        sent = done;
+        note = `${summary(stats)}. Uploaded for ${KEEP_MINUTES} minutes.`;
+        // The link stops working on the site, so it goes from the page too; the download stays.
+        setTimeout(() => { if (sent === done) { sent = { ...done, href: '' }; note = `${summary(stats)}. The link to ${done.slicer} has expired; press the button again for a new one.`; } }, KEEP_MINUTES * 60_000);
+      } else {
+        await save(`${name}.${format}`, blob);
+        note = summary(stats);
+      }
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : String(e)}`; }
-    busy = 0;
+    busy = 0; uploading = false;
   }
 </script>
 
@@ -182,6 +209,9 @@
 
 {#snippet examples()}
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
+{/snippet}
+{#snippet targetChoice()}
+  <Select label="Export" value={target} options={choices} onchange={aim} />
 {/snippet}
 {#snippet details()}
   <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (picked = mm)} />
@@ -196,9 +226,9 @@
       <button type="button" class="btn" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="Redo ({mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})" disabled={!history.ahead.length} onclick={() => history.redo()}><Icon name="redo" /></button>
     </div>
     <div class="export">
-      {#if !phone}{@render details()}{/if}
-      <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={download}>
-        {#if !busy}<Icon name="download" />{/if}{busy ? `Meshing ${Math.round(busy * 100)}%` : 'Download STL'}
+      {#if !phone}{@render details()}{@render targetChoice()}{/if}
+      <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={send} title={isSlicer(target) ? `Uploads the mesh for ${KEEP_MINUTES} minutes so ${SLICERS[target].name} can fetch it` : undefined}>
+        {#if !busy}<Icon name={isSlicer(target) ? 'layers' : 'download'} />{/if}{busy ? (uploading ? 'Uploading' : `Meshing ${Math.round(busy * 100)}%`) : isSlicer(target) ? `Open in ${SLICERS[target].name}` : `Download ${target.toUpperCase()}`}
       </button>
     </div>
   </header>
@@ -213,6 +243,12 @@
       {/if}
       <div class="note">
         <p role="status">{opening === undefined ? note : opening ? `Measuring the distance field, ${Math.round(opening * 100)}%` : wrapping ? 'Closing it with a skin, which takes a few seconds' : 'Reading the file'}</p>
+        {#if sent && opening === undefined && !busy}
+          <div class="sent">
+            {#if sent.href}<a class="btn btn--primary" href={sent.href}><Icon name="external" />Open in {sent.slicer}</a>{/if}
+            <button type="button" class="btn" onclick={() => sent && void save(sent.name, sent.file)}><Icon name="download" />Download 3MF instead</button>
+          </div>
+        {/if}
         {#if unclosed && opening === undefined}
           <!-- Walls get thicker, so it is offered, never done unasked. -->
           <button type="button" class="btn" onclick={() => unclosed && void openFile(unclosed, true)}>Close it with a thin skin</button>
@@ -233,7 +269,7 @@
         <button type="button" class="btn" onclick={() => void copy()}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
       <div class="scroll" inert={phone && sheet.stop === 0} onfocusin={focused}>
-        {#if phone}<div class="choices">{@render examples()}{@render details()}<Keys /></div>{/if}
+        {#if phone}<div class="choices">{@render examples()}{@render details()}{@render targetChoice()}<Keys /></div>{/if}
         <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
       </div>
     </section>
@@ -253,6 +289,8 @@
   .state { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-xl); color: var(--color-muted); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
   .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); display: grid; justify-items: start; gap: var(--space-xs); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
   .note .btn { pointer-events: auto; }
+  .sent { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+  .sent a { text-decoration: none; }
   .panel { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--color-rule); background: var(--color-paper-2); color: var(--color-ink); }
   .head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); }
   .scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }

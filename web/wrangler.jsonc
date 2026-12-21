@@ -1,7 +1,13 @@
 // Cloudflare Workers Builds deploys web/ from this file: main to benchysdf.fyi, other branches as previews.
+// The pages are static files from dist/; worker/index.ts only answers the slicer uploads (see docs/agents/web.md).
 {
   "name": "benchy-sdf",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist" },
+  "main": "worker/index.ts",
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/f/*"] },
+  // Files kept for a slicer to fetch. Previews share the bucket; their links are just as random.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "benchy-sdf-files" }],
+  // 10 uploads a minute from one address. namespace_id is any number unique to this account.
+  "ratelimits": [{ "name": "UPLOADS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "previews": {}
 }

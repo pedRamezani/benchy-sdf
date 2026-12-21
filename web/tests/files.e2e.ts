@@ -1,6 +1,6 @@
 /** Exporting STL files and opening your own. */
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { build, type Fixture } from './build';
 import { ball, binary, cube } from './stl';
 import { opening, pick } from './e2e';
@@ -16,17 +16,61 @@ test('a shape can be the start, and exports under its name', async ({ page }) =>
   await expect(page.getByText('from benchysdf import box', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Lettering')).toHaveCount(0);
   const wait = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download STL' }).click();
-  expect((await wait).suggestedFilename()).toBe('box.stl');
+  await page.getByRole('button', { name: 'Download 3MF' }).click();
+  expect((await wait).suggestedFilename()).toBe('box.3mf');
   await expect(page.getByText(/^20.0 × 20.0 × 20.0 mm, 8.00 cm³/)).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByText('benchy()', { exact: true })).toBeVisible();
 });
 
 
+/** Chooses what the export button makes. */
+async function aim(page: Page, name: string) {
+  await page.getByRole('combobox', { name: 'Export' }).click();
+  await page.getByRole('option', { name, exact: true }).click();
+}
+
+test('downloads a 3MF in mm by default', async ({ page }) => {
+  await page.getByRole('combobox', { name: 'Detail' }).click();
+  await page.getByRole('option', { name: '0.3 mm' }).click();
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download 3MF' }).click();
+  const download = await wait;
+  expect(download.suggestedFilename()).toBe('benchy.3mf');
+  const file = readFileSync(await download.path());
+  expect(file.subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04', 'binary'));
+  expect(file.includes(Buffer.from('3D/3dmodel.model'))).toBe(true);
+  const [, x, y, z] = (await page.getByText(/cm³/).textContent())!.match(/([\d.]+) × ([\d.]+) × ([\d.]+) mm/)!.map(Number);
+  expect(x).toBeCloseTo(60, 0); expect(y).toBeCloseTo(31, 0); expect(z).toBeCloseTo(48, 0);
+});
+
+test('Open in OrcaSlicer uploads a 3MF and links the slicer to it', async ({ page }) => {
+  const url = 'https://benchysdf.fyi/f/0123456789abcdef0123456789abcdef/box.3mf';
+  let posted: { name: string | null; body: Buffer | null } | undefined;
+  await page.route('/api/files?*', (route) => {
+    posted = { name: new URL(route.request().url()).searchParams.get('name'), body: route.request().postDataBuffer() };
+    return route.fulfill({ status: 201, json: { url } });
+  });
+  await page.getByRole('combobox', { name: 'Start from' }).click();
+  await page.getByRole('option', { name: 'Box', exact: true }).click();
+  await aim(page, 'OrcaSlicer');
+  await expect(page.getByText(/uploads the mesh as a 3MF, kept for 15 minutes/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open in OrcaSlicer' }).click();
+  const open = page.getByRole('link', { name: 'Open in OrcaSlicer' });
+  await expect(open).toHaveAttribute('href', `orcaslicer://open?file=${encodeURIComponent(url)}`);
+  expect(posted?.name).toBe('box');
+  expect(posted?.body?.subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04', 'binary'));
+  await expect(page.getByText(/^20.0 × 20.0 × 20.0 mm, 8.00 cm³.*Uploaded for 15 minutes/)).toBeVisible();
+  // If the slicer does not open, the same file is a download away.
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download 3MF instead' }).click();
+  expect((await wait).suggestedFilename()).toBe('box.3mf');
+});
+
 test('downloads a printable STL', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Detail' }).click();
   await page.getByRole('option', { name: '0.3 mm' }).click();
+  await aim(page, 'STL file');
   const wait = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download STL' }).click();
   const file = readFileSync(await (await wait).path());
@@ -72,8 +116,8 @@ test('a small STL: controls fit its size, export works, the boat comes back', as
   await page.getByRole('button', { name: /^Cut/ }).click();
   await expect(page.getByRole('button', { name: /^Cut: / })).toHaveText('.cut("z", 2, keep="above")');
   const wait = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download STL' }).click();
-  expect((await wait).suggestedFilename()).toBe('bead-sdf.stl');
+  await page.getByRole('button', { name: 'Download 3MF' }).click();
+  expect((await wait).suggestedFilename()).toBe('bead-sdf.3mf');
   await expect(page.getByText(/^(7.9|8.0) × (7.9|8.0) × 6.0 mm/)).toBeVisible();
   await page.getByRole('button', { name: 'Back to Benchy' }).click();
   await expect(page.getByText('.twist(2)')).toBeVisible();

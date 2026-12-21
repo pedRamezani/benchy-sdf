@@ -1,11 +1,14 @@
-import { blocks, contour, corners, crossings, type Grid, type Lattice, merge, sparse, stl } from '.';
+import { blocks, contour, corners, crossings, type Grid, type Lattice, measure, merge, sparse, stl, threemf } from '.';
+
+export type Format = 'stl' | '3mf';
 
 /**
  * Three steps, each answered with what the GPU has to work out next:
  * a coarse grid gives the blocks near the surface, their fine values give the crossings to probe, and the values and
- * gradients there give the mesh. Last, triangles are merged where that moves the surface less than `tolerance` mm.
+ * gradients there give the mesh. Last, triangles are merged where that moves the surface less than `tolerance` mm,
+ * and the mesh is written as `format`.
  */
-export type Ask = { coarse: Grid } | { values: Float32Array } | { probes: Float32Array; tolerance: number };
+export type Ask = { coarse: Grid } | { values: Float32Array } | { probes: Float32Array; tolerance: number; format: Format };
 
 let coarse: Grid, list: Uint32Array, fine: Lattice, found: ReturnType<typeof crossings>;
 self.onmessage = async (e: MessageEvent<Ask>) => {
@@ -23,7 +26,8 @@ self.onmessage = async (e: MessageEvent<Ask>) => {
     } else {
       const mesh = contour(fine, found.edges, found.points, e.data.probes);
       const triangles = await merge(mesh, e.data.tolerance);
-      const out = stl({ positions: mesh.positions, triangles });
+      const merged = { positions: mesh.positions, triangles };
+      const out = e.data.format === 'stl' ? stl(merged) : { file: await threemf(merged), stats: measure(merged) };
       self.postMessage(out, { transfer: [out.file] });
     }
   } catch (error) {
