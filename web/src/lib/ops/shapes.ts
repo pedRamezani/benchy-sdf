@@ -81,7 +81,8 @@ export const SHAPES: Record<string, ShapeDef> = {
   torus: turned('Torus', [num('radius', 'Radius', 1, 80, 0.5, 15), num('tube', 'Tube radius', 0.2, 30, 0.1, 4)], (v) => v.radius + v.tube, (v) => v.tube,
     (u) => `return length(vec2(q.x - ${u(0)}, q.y)) - ${u(1)};`, 'torus', (v) => ({ ...v, tube: Math.min(v.tube, tidy(v.radius * 0.95)) })),
   // The value of the equation over the length of its gradient (taken numerically, as in Python), held within the clamp and the
-  // cube, then divided by the slope. The equation is part of the text, so choosing another one recompiles the shader.
+  // cube, then divided by the slope. Where the cube cuts the surface it says so in `cut`, which the view paints as a
+  // section. The equation is part of the text, so choosing another one recompiles the shader.
   implicit: shape({
     label: 'Equation',
     params: [pick('equation', 'Equation', KINDS), num('scale', 'Scale', 0.5, 20, 0.1, 3), num('level', 'Level', -1, 1, 0.05, 0, ''), num('size', 'Size', 2, 120, 1, 30)],
@@ -94,8 +95,9 @@ export const SHAPES: Record<string, ShapeDef> = {
       float f[7];
       for (int i = 0; i < 7; i++) { vec3 q = p / ${u(0)} + O[i] * 1e-3; float x = q.x, y = q.y, z = q.z; f[i] = ${glslOf(equation(v.equation).expr)} + ${u(1)}; }
       float d = clamp(f[0] * ${u(0)} / max(length(vec3(f[1] - f[2], f[3] - f[4], f[5] - f[6]) / 2e-3), 1e-30), -${u(3)}, ${u(3)});
-      vec3 b = abs(p) - ${u(2)};
-      return max(d, length(max(b, 0.)) + min(max(b.x, max(b.y, b.z)), 0.)) / ${u(4)};`,
+      vec3 b = abs(p) - ${u(2)}; float c = length(max(b, 0.)) + min(max(b.x, max(b.y, b.z)), 0.), v = max(d, c) / ${u(4)};
+      if (c > d) cut = min(cut, abs(v));
+      return v;`,
     box: (v) => about([v.size / 2, v.size / 2, v.size / 2]),
     distorts: true
   })

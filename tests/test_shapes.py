@@ -118,7 +118,7 @@ def test_the_app_divides_its_equations_enough(name: str) -> None:
 EQUATIONS = {
     "goursat": implicit(equation("goursat", 1), 15, scale=4, clamp=0.1, slope=1.9),
     "gyroid": implicit(equation("gyroid", -0.3), 15, scale=2, clamp=0.3, slope=1.8),
-    "heart": implicit(equation("heart", 0), 15, scale=8, clamp=0.03, slope=2.3),
+    "decocube": implicit(equation("decocube", 0), 15, scale=8, clamp=0.03, slope=2.3),
     "ball": implicit(lambda x, y, z: x * x + y * y + z * z - 1, 10, scale=8),
 }
 

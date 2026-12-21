@@ -47,6 +47,9 @@ void main() {
     float ao = 0., s = 1.; for (int i = 1; i <= 4; i++) { float h = .6 * float(i) * unit; ao += (h - map(p + n * h)) / unit * s; s *= .6; } ao = clamp(1. - .35 * ao, .25, 1.);
     vec3 L = normalize(cam * vec3(-.5, .8, .7)); float dif = max(dot(n, L), 0.), sky = .5 + .5 * n.z;
     vec3 c = mix(vec3(.46, .55, .62), vec3(.86, .91, .93), smoothstep(-.6, .6, (p.z - center.z) / radius)) * (dif * .85 + sky * .28 * ao + .12 * ao) + pow(max(dot(n, normalize(L - rd)), 0.), 40.) * .12;
+    // A face where a shape's bounds cut it is a section through the solid: flat and darker than the surface, like the inside on the slice plane.
+    cut = 1e9; float m = map(p);
+    if (cut < abs(m) + .02 * unit) c = mix(vec3(.2, .26, .3), vec3(.4, .48, .54), .3 + .7 * dif);
     col = vec4(pow(c, vec3(.85)), 1);
   }
 #ifdef GHOST
