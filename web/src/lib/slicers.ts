@@ -25,9 +25,10 @@ export const isSlicer = (t: Target): t is Slicer => t in SLICERS;
 /** The link that opens `url` in the slicer. */
 export const link = (slicer: Slicer, url: string) => `${SLICERS[slicer].scheme}://open?file=${encodeURIComponent(url)}`;
 
-/** The page can upload only where worker/index.ts serves it: the site, its previews, and `wrangler dev`. */
+/** The page can upload only where worker/index.ts serves it: the site, its previews (`<id>.preview.benchysdf.fyi` and
+ * `*.workers.dev`), and `wrangler dev`. */
 export const uploads = ({ protocol, hostname }: { protocol: string; hostname: string }) =>
-  (protocol === 'https:' && (hostname === 'benchysdf.fyi' || hostname.endsWith('.workers.dev'))) || (protocol === 'http:' && hostname === 'localhost');
+  (protocol === 'https:' && (hostname === 'benchysdf.fyi' || hostname.endsWith('.benchysdf.fyi') || hostname.endsWith('.workers.dev'))) || (protocol === 'http:' && hostname === 'localhost');
 
 /** The choices of the export button, 3MF first (it is about a quarter of the STL), slicers only where the page can upload. */
 export function targets(canUpload: boolean): { value: Target; label: string; icon: 'download' | 'layers' }[] {

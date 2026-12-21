@@ -66,7 +66,9 @@ test('slicer links carry the https URL, encoded', () => {
 
 test('slicers are offered only where the page can upload', () => {
   expect(uploads({ protocol: 'https:', hostname: 'benchysdf.fyi' })).toBe(true);
+  expect(uploads({ protocol: 'https:', hostname: '989babcd.preview.benchysdf.fyi' })).toBe(true);
   expect(uploads({ protocol: 'https:', hostname: 'branch-benchy-sdf.someone.workers.dev' })).toBe(true);
+  expect(uploads({ protocol: 'https:', hostname: 'notbenchysdf.fyi' })).toBe(false);
   expect(uploads({ protocol: 'http:', hostname: 'localhost' })).toBe(true);
   expect(uploads({ protocol: 'file:', hostname: '' })).toBe(false);
   expect(uploads({ protocol: 'https:', hostname: 'claude.ai' })).toBe(false);
