@@ -73,7 +73,7 @@ implicit(gyroid, 15, scale=2).intersect(sphere(14)).shell(1).save("gyroid.3mf")
 
 `scale` is how many mm one unit of the equation is. `gradient=` gives the derivatives if you know them; otherwise they are taken numerically. That estimate can still overshoot the distance where the surface curves tightly, so `implicit` measures how steep it is at random points and divides by that, its `slope`. A result divided like that is `shrunk`, so offsets re-measure it first. Values stop at `clamp` units from the surface (`clamp * scale` mm): a smaller clamp gives a smaller slope.
 
-In the app, **Equation** offers the surfaces in `web/src/lib/ops/equations.json`: closed ones (Goursat’s tangle cube, Cassini’s oval, orthocircles, the decocube) and lattices that repeat (gyroid, Schwarz P, diamond, Neovius, I-WP, Lidinoid, Fischer–Koch S, FRD, split P). Each has a level from -1 to 1, and prints the clamp and slope that `tests/test_shapes.py` checks for every level.
+In the app, **Equation** offers the surfaces in `web/src/lib/ops/equations.json`: closed ones (Goursat’s tangle cube, Cassini’s oval, orthocircles, the decocube) and lattices that repeat (gyroid, Schwarz P, diamond, Neovius, I-WP, Lidinoid, Fischer–Koch S, F-RD, split P). Each has a level from -1 to 1. The code names the surface above `shape = (`, for example `gyroid = implicit(...)`, with the clamp and slope that `tests/test_shapes.py` checks for every level. Where the cube cuts the surface, the view hatches the face.
 
 In the viewer these are **Add a shape**, **Subtract a shape** and **Keep the overlap**. The second shape can be any of these, or the boat or your STL again. One STL can be open at a time.
 

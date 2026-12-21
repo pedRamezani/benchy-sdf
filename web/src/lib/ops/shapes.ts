@@ -25,7 +25,7 @@ export const turned = <const S extends readonly NumberParam[]>(
  * the Scale, and a level from -1 to 1 makes the constant `base - k * level`. The level keeps away from the values where the
  * surface changes shape, and tests/test_shapes.py checks every `slope` for the `clamp` across that range.
  */
-const EQUATIONS: Record<string, { expr: string; base: number; k: number; clamp: number; slope: number; unit: number }> = equations;
+const EQUATIONS: Record<string, { name: string; expr: string; base: number; k: number; clamp: number; slope: number; unit: number }> = equations;
 const KINDS = Object.keys(EQUATIONS) as [string, ...string[]];
 const equation = (key: string) => entry(EQUATIONS, key) ?? EQUATIONS[KINDS[0]];
 /** A constant added at the end of an equation, or nothing for 0. */
@@ -85,7 +85,7 @@ export const SHAPES: Record<string, ShapeDef> = {
   // section. The equation is part of the text, so choosing another one recompiles the shader.
   implicit: shape({
     label: 'Equation',
-    params: [pick('equation', 'Equation', KINDS), num('scale', 'Scale', 0.5, 20, 0.1, 3), num('level', 'Level', -1, 1, 0.05, 0, ''), num('size', 'Size', 2, 120, 1, 30)],
+    params: [pick('equation', 'Equation', KINDS, KINDS[0], Object.fromEntries(KINDS.map((k) => [k, EQUATIONS[k].name]))), num('scale', 'Scale', 0.5, 20, 0.1, 3), num('level', 'Level', -1, 1, 0.05, 0, ''), num('size', 'Size', 2, 120, 1, 30)],
     python: (v) => {
       const e = equation(v.equation);
       return `implicit(lambda x, y, z: ${pythonOf(e.expr)}${plus(constant(e, v.level))}, ${tidy(v.size / 2)}, scale=${tidy(v.scale * e.unit)}, clamp=${e.clamp}, slope=${e.slope})`;
@@ -99,6 +99,7 @@ export const SHAPES: Record<string, ShapeDef> = {
       if (c > d) cut = min(cut, abs(v));
       return v;`,
     box: (v) => about([v.size / 2, v.size / 2, v.size / 2]),
-    distorts: true
+    distorts: true,
+    named: (v) => v.equation.replace(/[^a-z0-9]+/g, '_')
   })
 };

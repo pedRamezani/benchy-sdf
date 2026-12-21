@@ -34,7 +34,7 @@
 {:else if param.options.length > SIDE_BY_SIDE}
   <div class="control list" class:hot role="group" aria-label={param.label} onpointerenter={enter} onpointerleave={leave} onfocusin={enter} onfocusout={leave}>
     <span class="name" aria-hidden="true">{param.label}</span>
-    <Select label={param.label} hideLabel {value} options={param.options.map((o) => ({ value: o, label: o }))} onchange={(v) => onchange(v)} />
+    <Select label={param.label} hideLabel {value} options={param.options.map((o) => ({ value: o, label: param.names?.[o] ?? o }))} onchange={(v) => onchange(v)} />
   </div>
 {:else}
   <fieldset class="control" class:hot onpointerenter={enter} onpointerleave={leave} onfocusin={enter} onfocusout={leave}>
@@ -42,7 +42,7 @@
     <div class="seg">
       {#each param.options as option (option)}
         <input type="radio" name={id} id="{id}-{option}" value={option} checked={value === option} onchange={() => onchange(option)} />
-        <label for="{id}-{option}">{option}</label>
+        <label for="{id}-{option}">{param.names?.[option] ?? option}</label>
       {/each}
     </div>
   </fieldset>

@@ -1,24 +1,25 @@
 <script lang="ts">
-  import { type Box, imports, type Model, type Pipe, plan, stem } from '../lib/ops';
+  import { type Box, definitions, imports, type Model, type Pipe, plan, stem } from '../lib/ops';
   import Code from './Code.svelte';
   import Steps, { type Desk } from './Steps.svelte';
 
   let { pipe, base, unit, file, wrap = 0, opening, model = $bindable(), open = $bindable(), remember, onopen, onclose }: { pipe: Pipe; base: Box; unit: number; /** Name of the person's own model, if one is open. */ file?: string; /** The skin it was closed with, if any. */ wrap?: number; opening: boolean; model: Model; open?: Desk['open']; remember: () => void; onopen: (f: File) => void; onclose: () => void } = $props();
 
-  const whole = $derived(plan(base, pipe));
+  const whole = $derived(plan(base, pipe)), defs = $derived(definitions(whole));
   // What every level of nesting shares: at most one thing is open for editing.
   let adding = $state<Pipe>();
   const desk: Desk = {
     get open() { return open; }, set open(v) { open = v; },
     get adding() { return adding; }, set adding(v) { adding = v; },
     get model() { return model; }, set model(v) { model = v; },
-    get unit() { return unit; }, get file() { return file; }, get wrap() { return wrap; }, get opening() { return opening; }, get whole() { return pipe; },
+    get unit() { return unit; }, get file() { return file; }, get wrap() { return wrap; }, get opening() { return opening; }, get whole() { return pipe; }, get names() { return defs.names; },
     remember: () => remember(), onopen: (f) => onopen(f), onclose: () => onclose()
   };
 </script>
 
 <div class="program">
   <div class="line"><Code text={imports(pipe, file)} /></div>
+  {#each defs.lines as line (line)}<div class="line"><Code text={line} /></div>{/each}
   <div class="line"><Code text="shape = (" /></div>
   <Steps {pipe} plan={whole} {desk} />
   <div class="line"><Code text=")" /></div>

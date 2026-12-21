@@ -4,6 +4,8 @@
   export interface Desk {
     open: Op | Source | undefined; adding: Pipe | undefined; model: Model;
     readonly unit: number; readonly file?: string; readonly wrap: number; readonly opening: boolean; readonly whole: Pipe;
+    /** What the sources defined above `shape = (` are called, by slot. */
+    readonly names: Map<number, string>;
     remember: () => void; onopen: (f: File) => void; onclose: () => void;
   }
 </script>
@@ -63,8 +65,8 @@
 
 <div class="steps" style:--depth={Math.min(depth, 5)}>
   <div class="source" class:open={desk.open === pipe.source}>
-    <button type="button" class="code" aria-expanded={desk.open === pipe.source} aria-label="{name}: {source(plan.source, desk.model, desk.file, desk.wrap)}" onclick={() => toggle(pipe.source)}>
-      <Code text={source(plan.source, desk.model, desk.file, desk.wrap) + (last === -1 ? ',' : '')} />
+    <button type="button" class="code" aria-expanded={desk.open === pipe.source} aria-label="{name}: {source(plan.source, desk.model, desk.file, desk.wrap, desk.names.get(plan.slot))}" onclick={() => toggle(pipe.source)}>
+      <Code text={source(plan.source, desk.model, desk.file, desk.wrap, desk.names.get(plan.slot)) + (last === -1 ? ',' : '')} />
     </button>
     {#if !depth || desk.open === pipe.source}
       <div class="options">

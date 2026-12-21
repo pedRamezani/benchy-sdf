@@ -47,9 +47,13 @@ void main() {
     float ao = 0., s = 1.; for (int i = 1; i <= 4; i++) { float h = .6 * float(i) * unit; ao += (h - map(p + n * h)) / unit * s; s *= .6; } ao = clamp(1. - .35 * ao, .25, 1.);
     vec3 L = normalize(cam * vec3(-.5, .8, .7)); float dif = max(dot(n, L), 0.), sky = .5 + .5 * n.z;
     vec3 c = mix(vec3(.46, .55, .62), vec3(.86, .91, .93), smoothstep(-.6, .6, (p.z - center.z) / radius)) * (dif * .85 + sky * .28 * ao + .12 * ao) + pow(max(dot(n, normalize(L - rd)), 0.), 40.) * .12;
-    // A face where a shape's bounds cut it is a section through the solid: flat and darker than the surface, like the inside on the slice plane.
+    // A face where a shape's bounds cut it is a section through the solid, hatched as in a drawing: lime lines every
+    // 1.5 units, a pixel or two wide, fading out where they would crowd closer than a few pixels.
     cut = 1e9; float m = map(p);
-    if (cut < abs(m) + .02 * unit) c = mix(vec3(.2, .26, .3), vec3(.4, .48, .54), .3 + .7 * dif);
+    if (cut < abs(m) + .02 * unit) {
+      float gap = 1.5 * unit, w = t * .7 / min(res.x, res.y - res.z), f = abs(fract((p.x + p.y + p.z) / gap) - .5) * gap;
+      c = mix(c, vec3(.78, .96, .33) * (.55 + .45 * dif), (1. - smoothstep(w * .7, w * 1.7, f)) * clamp(gap / (5. * w) - .5, 0., 1.));
+    }
     col = vec4(pow(c, vec3(.85)), 1);
   }
 #ifdef GHOST

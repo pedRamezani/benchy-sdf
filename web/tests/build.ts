@@ -7,7 +7,7 @@ export type ShortOp = [string, Values, (ShortSource | ShortOp)[]?];
 /** A pipe in short form. */
 export interface Short { source?: ShortSource; ops: ShortOp[] }
 /** A shape Python built and measured, see tools/make_fixtures.py: the code it printed, and points on, inside and outside it. */
-export interface Fixture extends Short { name: string; model?: Model; start?: string; code: string[]; surface: number[]; inside: number[]; outside: number[] }
+export interface Fixture extends Short { name: string; model?: Model; start?: string; define?: string[]; code: string[]; surface: number[]; inside: number[]; outside: number[] }
 
 /** A pipe from its short form. In a nested list, a first entry that names a shape is where it starts. */
 export const build = ({ source, ops }: Short): Pipe => ({

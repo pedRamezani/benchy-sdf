@@ -9,6 +9,8 @@ export interface NumberParam<K extends string = string> {
 /** `not` names another choice that must stay different. */
 export interface ChoiceParam<K extends string = string, O extends string = string> {
   key: K; label: string; options: readonly O[]; value: O; not?: string;
+  /** What each option is called on screen, where that is not the option itself. */
+  names?: Readonly<Partial<Record<O, string>>>;
 }
 export type Param = NumberParam | ChoiceParam;
 export type Values = Record<string, number | string>;
@@ -67,4 +69,6 @@ export interface ShapeDef<V extends Values = Values> {
   fit?(v: V): Values;
   /** Returns values smaller than the true distance, as Python's `shrunk`. */
   distorts?: boolean;
+  /** For a call too long for one line: it is printed once above `shape = (`, as this name, and the step shows the name. */
+  named?(v: V): string;
 }

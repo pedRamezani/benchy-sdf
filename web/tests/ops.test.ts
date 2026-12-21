@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
 import { guides, lockTo, opAt, places, put, settle, type Stance, stance, type Turn, turned, where } from '../src/lib/handles';
-import { type Axis, type Box, count, create, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
+import { type Axis, type Box, count, create, defined, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
 import { build, type Fixture } from './build';
@@ -16,6 +16,14 @@ const boat = (...ops: Op[]): Pipe => ({ source: MODEL, ops });
 
 test.each(fixtures)('prints the Python that was verified: $name', (f) => {
   expect(lines(base, build(f)).join('\n')).toBe([f.start ?? 'benchy()', ...f.code].join('\n'));
+  expect(defined(base, build(f))).toEqual(f.define ?? []);
+});
+
+test('a shape with a long call is defined once by name, two different ones by two names', () => {
+  const gyroid = (level: number) => shape('implicit', { equation: 'gyroid', level });
+  const p = { source: gyroid(0), ops: [create('union', { smooth: 0 }, 1, { source: gyroid(0), ops: [] }), create('union', { smooth: 0 }, 1, { source: gyroid(0.5), ops: [] })] };
+  expect(defined(base, p).map((l) => l.split(' = ')[0])).toEqual(['gyroid', 'gyroid_2']);
+  expect(python(base, p)).toMatch(/^import numpy as np\nfrom benchysdf import implicit\n\ngyroid = implicit\(.*\ngyroid_2 = implicit\(.*\n\nshape = \(\n {4}gyroid\n {4}\.union\(\n {8}gyroid,\n/s);
 });
 
 test('every operation and shape has a parity fixture', () => {
