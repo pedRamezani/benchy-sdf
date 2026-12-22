@@ -297,7 +297,9 @@
   .choices { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); padding: var(--space-sm) var(--space-md) 0; }
 
   .phone header { position: absolute; inset: 0 0 auto; z-index: var(--z-raised); border: 0; background: none; pointer-events: none; }
-  .phone header .btn { pointer-events: auto; }
+  /* Global: the export button, its arrow and its list are drawn by ExportButton and Select. The list is a popover,
+     above everything, but would still inherit `none` from the header. */
+  .phone header :global(.btn), .phone header :global(.select), .phone header :global([popover]) { pointer-events: auto; }
   .phone header .btn:not(.btn--primary) { background: var(--color-paper-2); }
   .phone h1 { min-width: 0; margin: 0 auto 0 0; overflow: hidden; text-overflow: ellipsis; }
   .phone .export { margin: 0; }
