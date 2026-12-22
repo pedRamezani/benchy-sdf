@@ -12,12 +12,13 @@
  * An upload is taken only from this site's own page, only as a 3MF that starts the way the page writes one, and never
  * held in memory: it streams to R2. Every check runs before any R2 operation, so a refused request costs none.
  *
- * Errors are JSON `{ "error": "..." }` with a status the page shows as it is: 400 body shorter or longer than it
+ * Errors are JSON `{ "error": "..." }`, a few words the page shows in its own sentence, with the status: 400 body shorter or longer than it
  * said, 403 not from this site, 404 unknown or expired link, 405 wrong method, 411 no length, 413 too big, 415 not a
  * 3MF, 429 too many uploads, 503 the bucket is full.
  */
 
 import { KEEP_MINUTES, MAX_BYTES } from '../src/lib/slicers';
+import { qty } from '../src/lib/text';
 
 export { MAX_BYTES };
 
@@ -79,26 +80,26 @@ export default {
  * @returns 201 with `{ url }`, the link a slicer can fetch; or 400, 403, 411, 413, 415, 429 or 503 with `{ error }`.
  */
 async function put(request: Request, url: URL, env: Env): Promise<Response> {
-  if (!sameSite(request, url)) return answer({ error: 'uploads are taken only from this site' }, 403);
-  if (!request.headers.get('Content-Type')?.startsWith('model/3mf')) return answer({ error: 'only 3MF files are kept' }, 415);
+  if (!sameSite(request, url)) return answer({ error: 'not from this site' }, 403);
+  if (!request.headers.get('Content-Type')?.startsWith('model/3mf')) return answer({ error: 'not a 3MF' }, 415);
   const declared = request.headers.get('Content-Length') ?? '';
-  if (!/^\d+$/.test(declared)) return answer({ error: 'the upload must say its length' }, 411);
+  if (!/^\d+$/.test(declared)) return answer({ error: 'no length given' }, 411);
   const length = Number(declared);
   if (length > MAX_BYTES) return tooBig();
-  if (!(await env.UPLOADS.limit({ key: client(request.headers.get('CF-Connecting-IP') ?? 'unknown') })).success) return answer({ error: 'too many uploads, try again in a minute' }, 429, { 'Retry-After': '60' });
-  if (!request.body) return answer({ error: 'only 3MF files are kept' }, 415);
+  if (!(await env.UPLOADS.limit({ key: client(request.headers.get('CF-Connecting-IP') ?? 'unknown') })).success) return answer({ error: 'too many uploads, wait a minute' }, 429, { 'Retry-After': '60' });
+  if (!request.body) return answer({ error: 'not a 3MF' }, 415);
   const { head, whole } = await peek(request.body, HEAD);
-  if (!madeHere(head)) { await whole.cancel(); return answer({ error: 'only 3MF files are kept' }, 415); }
+  if (!madeHere(head)) { await whole.cancel(); return answer({ error: 'not a 3MF' }, 415); }
   const { objects, truncated } = await env.FILES.list();
   if (truncated || objects.reduce((n, o) => n + o.size, 0) + length > MAX_STORED) {
     await whole.cancel();
-    return answer({ error: 'uploads are full right now; download the 3MF instead' }, 503);
+    return answer({ error: 'storage is full' }, 503);
   }
   const name = filename(url.searchParams.get('name')), key = random();
   try {
     await env.FILES.put(key, whole.pipeThrough(sized(length)), { httpMetadata: { contentType: 'model/3mf', contentDisposition: `attachment; filename="${name}"` } });
   } catch {
-    return answer({ error: 'the upload was not the length it said' }, 400);
+    return answer({ error: 'wrong length' }, 400);
   }
   return answer({ url: `${url.origin}/f/${key}/${name}` }, 201);
 }
@@ -237,8 +238,8 @@ function random(): string {
 const answer = (json: object, status: number, headers: Record<string, string> = {}) =>
   Response.json(json, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 
-/** @returns 413, telling the person to choose a coarser Detail, which makes a smaller file. */
-const tooBig = () => answer({ error: `the file is larger than ${MAX_BYTES / 1024 / 1024} MB; choose a coarser Detail` }, 413);
+/** @returns 413 for an upload over `MAX_BYTES`. */
+const tooBig = () => answer({ error: `over ${qty(MAX_BYTES / 1024 ** 2, 'MB')}` }, 413);
 
 /** @returns 404 for a link that never existed or has expired; the two are not told apart. */
-const gone = () => answer({ error: 'this link has expired; open the shape in the slicer again from the app' }, 404);
+const gone = () => answer({ error: 'link expired' }, 404);

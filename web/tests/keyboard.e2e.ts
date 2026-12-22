@@ -61,7 +61,7 @@ test('add an operation, change a value, move a dot and download, all from the ke
   await page.keyboard.press('Enter');
   await page.keyboard.press('Home');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('combobox', { name: 'Detail' }).locator('[id$=-value]')).toHaveText(/^0\.3 mm$/);
+  await expect(page.getByRole('combobox', { name: 'Detail' }).locator('[id$=-value]')).toHaveText(/^0\.3\smm$/);
   await expect(page.getByRole('combobox', { name: 'Detail' })).toBeFocused();
   await tabTo(page, page.getByRole('button', { name: 'Download 3MF' }));
   const wait = page.waitForEvent('download');

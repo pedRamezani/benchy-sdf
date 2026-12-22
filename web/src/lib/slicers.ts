@@ -9,13 +9,15 @@
  * Bambu Studio and PrusaSlicer fetch only from their own lists of sites. Anycubic's `acnext://` has no documented
  * format.
  */
+import { qty } from './text';
+
 /**
  * How long a link to an upload works. A slicer fetches the file at once; this leaves time to install one. The file
  * itself stays in R2 until the bucket's lifecycle rule deletes it, about a day later.
  */
 export const KEEP_MINUTES = 60;
 /** A number of minutes in words: "15 minutes", "1 hour", "2 hours". */
-export const minutes = (m: number) => (m % 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
+export const minutes = (m: number) => (m % 60 ? qty(m, 'minutes') : m === 60 ? qty(1, 'hour') : qty(m / 60, 'hours'));
 /** `KEEP_MINUTES` in words, as the page says it. */
 export const LASTING = minutes(KEEP_MINUTES);
 /** The largest upload the site keeps, in bytes. A larger mesh is offered as a download instead. */
@@ -31,9 +33,8 @@ export type Target = 'stl' | '3mf' | Slicer;
 
 export const isSlicer = (t: Target): t is Slicer => t in SLICERS;
 
-/** What the page says before anything is sent to `slicer`, so that pressing the button never uploads unannounced. */
-export const notice = (slicer: Slicer) =>
-  `Open in ${SLICERS[slicer].name} uploads the mesh as a 3MF. The link works for ${LASTING} and the file is deleted after about a day. Nothing else leaves your device.`;
+/** What the page says while a slicer is the target, so that pressing the button never uploads unannounced. */
+export const NOTICE = `Uploads only the 3MF: the link works for ${LASTING}, the file is deleted after about a day.`;
 
 /** The link that opens `url` in the slicer. */
 export const link = (slicer: Slicer, url: string) => `${SLICERS[slicer].scheme}://open?file=${encodeURIComponent(url)}`;

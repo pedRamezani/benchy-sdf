@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isSlicer, LASTING, SLICERS, type Target } from '../lib/slicers';
+  import { isSlicer, NOTICE, SLICERS, type Target } from '../lib/slicers';
   import Icon from './Icon.svelte';
   import Select from './Select.svelte';
 
@@ -24,7 +24,7 @@
 <div class="split">
   <button type="button" class="btn btn--primary main" aria-busy={busy > 0} {disabled}
     aria-label={busy ? `Cancel export, ${uploading ? 'uploading' : `meshing, ${percent}`}` : short ? action : undefined}
-    title={busy ? 'Cancel' : isSlicer(target) ? `Uploads the mesh for ${SLICERS[target].name} to fetch; the link works for ${LASTING}, the file is deleted after about a day` : undefined}
+    title={busy ? 'Cancel' : isSlicer(target) ? NOTICE : undefined}
     onclick={() => (busy ? oncancel() : onsend())}>
     {#if busy}
       <svg class="progress" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">

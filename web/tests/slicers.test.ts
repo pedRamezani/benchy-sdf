@@ -1,7 +1,8 @@
 import { inflateRawSync } from 'node:zlib';
 import { expect, test } from 'vitest';
 import { measure, stl, threemf, zip } from '../src/lib/mesher';
-import { link, minutes, notice, targets, uploads } from '../src/lib/slicers';
+import { link, minutes, NOTICE, targets, uploads } from '../src/lib/slicers';
+import { NB } from '../src/lib/text';
 import worker, { client, type Env, filename, KEEP_MS, MAX_BYTES, MAX_STORED } from '../worker';
 
 /** The entries of a zip with their CRC-32 checked, read from the central directory the way slicers read it. */
@@ -175,7 +176,7 @@ test('the worker stops taking files when the bucket holds a gigabyte', async () 
   expect((await call('/api/files', upload(file))).status).toBe(201); // exactly full
   const full = await call('/api/files', upload(file));
   expect(full.status).toBe(503);
-  expect(await full.json()).toEqual({ error: 'uploads are full right now; download the 3MF instead' });
+  expect(await full.json()).toEqual({ error: 'storage is full' });
   fill(0, true);
   expect((await call('/api/files', upload(file))).status).toBe(503); // too many files to add up
   expect(calls.put).toBe(1);
@@ -189,10 +190,11 @@ test('the worker keeps nothing whose body is not the length it said', async () =
 });
 
 test('the page says what an upload keeps, and for how long', () => {
-  expect(minutes(15)).toBe('15 minutes');
-  expect(minutes(60)).toBe('1 hour');
-  expect(minutes(120)).toBe('2 hours');
-  expect(notice('orca')).toBe('Open in OrcaSlicer uploads the mesh as a 3MF. The link works for 1 hour and the file is deleted after about a day. Nothing else leaves your device.');
+  // A number never ends a line apart from its unit.
+  expect(minutes(15)).toBe(`15${NB}minutes`);
+  expect(minutes(60)).toBe(`1${NB}hour`);
+  expect(minutes(120)).toBe(`2${NB}hours`);
+  expect(NOTICE).toBe(`Uploads only the 3MF: the link works for 1${NB}hour, the file is deleted after about a day.`);
 });
 
 test('file names are kept safe', () => {

@@ -3,6 +3,7 @@ import type { Ask, Format } from './mesher/worker';
 import MeshWorker from './mesher/worker?worker&inline';
 import type { Model, Pipe } from './ops';
 import type { Renderer } from './renderer';
+import { qty, together } from './text';
 
 /** g/cm³, the density SDF.mass() assumes. */
 const PLA = 1.24;
@@ -43,6 +44,11 @@ export async function meshed(renderer: Renderer, model: Model, shape: Pipe, voxe
 
 /** What the app says after an export: size, volume, weight in PLA, centre of mass and triangles. */
 export function summary(stats: Stats): string {
-  const center = stats.center.map((x) => (x + 0).toFixed(1).replace(/^-0\.0$/, '0.0')).join(', ');
-  return `${stats.size.map((x) => x.toFixed(1)).join(' × ')} mm, ${(stats.volume / 1000).toFixed(2)} cm³, ${((stats.volume * PLA) / 1000).toFixed(1)} g in PLA, centre of mass at (${center}) mm, ${stats.triangles.toLocaleString('en')} triangles`;
+  const center = stats.center.map((x) => (x + 0).toFixed(1).replace(/^-0\.0$/, '0.0'));
+  return [
+    qty(together(stats.size.map((x) => x.toFixed(1)), ' × '), 'mm'), qty((stats.volume / 1000).toFixed(2), 'cm³'),
+    `${qty(((stats.volume * PLA) / 1000).toFixed(1), 'g')} in PLA`, `centre of mass at ${qty(`(${together(center, ', ')})`, 'mm')}`,
+    qty(stats.triangles.toLocaleString('en'), 'triangles')
+  ].join(', ');
 }
+

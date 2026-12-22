@@ -16,9 +16,10 @@
   import { type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
-  import { isSlicer, KEEP_MINUTES, LASTING, link, MAX_BYTES, notice, SLICERS, type Target, targets, upload, uploads } from './lib/slicers';
+  import { isSlicer, KEEP_MINUTES, LASTING, link, MAX_BYTES, NOTICE, SLICERS, type Target, targets, upload, uploads } from './lib/slicers';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
   import { HEAD, Sheet } from './lib/sheet.svelte';
+  import { qty, together } from './lib/text';
 
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state.raw<Renderer>();
@@ -46,7 +47,7 @@
   const remembered = choices.find((c) => c.value === localStorage.getItem('benchysdf.target'))?.value ?? '3mf';
   let target = $state<Target>(remembered);
   // A remembered slicer uploads as soon as the button is pressed, so it says so from the start, as when it is chosen.
-  if (isSlicer(remembered)) note = notice(remembered);
+  if (isSlicer(remembered)) note = NOTICE;
   // The last file sent to a slicer: the note links to it, and offers it as a download if the slicer did not open.
   let sent = $state.raw<{ href: string; file: Blob; name: string; slicer: string }>();
   let uploading = $state(false);
@@ -55,7 +56,7 @@
   function aim(t: Target) {
     target = t; sent = undefined;
     localStorage.setItem('benchysdf.target', t);
-    note = isSlicer(t) ? notice(t) : '';
+    note = isSlicer(t) ? NOTICE : '';
   }
 
   let stage = 'loading the distance field';
@@ -154,9 +155,9 @@
       if (!own) parked = { model, ...($state.snapshot(pipe)) };
       renderer.load(got.data);
       own = got; pipe = bare(); history.clear(); slice = { ...slice, at: 0 };
-      const { info, seconds } = got, size = info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))).join(' × ');
-      const fixed = info.wrapped ? `closed with a ${info.wrapped} mm skin` : [info.holes && `${info.holes} ${info.holes > 1 ? 'holes' : 'hole'} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
-      note = `${size} mm, ${info.triangles.toLocaleString('en')} triangles${fixed && `, ${fixed}`}, read in ${seconds.toFixed(1)} s`;
+      const { info, seconds } = got, size = together(info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))), ' × ');
+      const fixed = info.wrapped ? `closed with a ${qty(info.wrapped, 'mm')} skin` : [info.holes && `${qty(info.holes, info.holes > 1 ? 'holes' : 'hole')} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
+      note = `${qty(size, 'mm')}, ${qty(info.triangles.toLocaleString('en'), 'triangles')}${fixed && `, ${fixed}`}, read in ${qty(seconds.toFixed(1), 's')}`;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       note = `${file.name} could not be opened: ${why}.`;
@@ -199,17 +200,17 @@
         // an app, and a browser without the slicer would leave the page for an error. Whatever stops the upload, the
         // 3MF is made already, so it is offered as a download instead of meshing again.
         const slicer = SLICERS[to].name, done = { href: '', file: blob, name: `${name}.3mf`, slicer };
-        const why = blob.size > MAX_BYTES ? `This mesh is over ${MAX_BYTES / 1024 ** 2} MB, too large to send to ${slicer}` : await (async () => {
+        const why = blob.size > MAX_BYTES ? `Over ${qty(MAX_BYTES / 1024 ** 2, 'MB')}, too large to upload` : await (async () => {
           uploading = true;
           try { done.href = link(to, await upload(blob, name, signal)); return ''; }
-          catch (e) { if (signal.aborted) throw e; return `It could not be uploaded (${e instanceof Error ? e.message : String(e)})`; }
+          catch (e) { if (signal.aborted) throw e; return `Upload failed (${e instanceof Error ? e.message : String(e)})`; }
         })();
         sent = done;
-        if (why) note = `${summary(stats)}. ${why}: download the 3MF and open it in ${slicer}.`;
+        if (why) note = `${summary(stats)}. ${why}: download it instead.`;
         else {
-          note = `${summary(stats)}. Uploaded: the link works for ${LASTING}, and the file is deleted after about a day.`;
+          note = `${summary(stats)}. Uploaded; the link works for ${LASTING}.`;
           // The link stops working on the site, so it goes from the page too; the download stays.
-          setTimeout(() => { if (sent === done) { sent = { ...done, href: '' }; note = `${summary(stats)}. The link to ${done.slicer} has expired; press the button again for a new one.`; } }, KEEP_MINUTES * 60_000);
+          setTimeout(() => { if (sent === done) { sent = { ...done, href: '' }; note = `${summary(stats)}. The link expired: press Open in ${done.slicer} again.`; } }, KEEP_MINUTES * 60_000);
         }
       } else {
         await save(`${name}.${format}`, blob);
@@ -227,7 +228,7 @@
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
 {/snippet}
 {#snippet details()}
-  <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (picked = mm)} />
+  <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: qty(Number((mm * unit).toPrecision(3)), 'mm') }))} onchange={(mm) => (picked = mm)} />
 {/snippet}
 
 <div class="shell" class:phone style:--tall="{height}px" style:--shown="min({sheet.shown.current}px, 100dvh)" style:--full="{sheet.stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
