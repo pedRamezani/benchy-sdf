@@ -1,6 +1,6 @@
 /** Operations that grow, shrink or hollow the shape. */
 import { type OpDef } from '../types';
-import { grow, num, op } from '../util';
+import { grow, num, op, pick } from '../util';
 
 export const OFFSET = {
   inflate: op({
@@ -28,13 +28,18 @@ export const OFFSET = {
     box: (b) => b, needsDistance: true
   }),
   lattice: op({
-    label: 'Gyroid lattice', group: 'Offset', hint: 'Fill with a light, printable gyroid sheet',
-    params: [num('cell', 'Cell', 3, 20, 0.1, 8), num('wall', 'Wall', 0.3, 3, 0.05, 0.8), num('skin', 'Skin', 0, 3, 0.05, 0)],
-    python: (v) => `.lattice(cell=${v.cell}, wall=${v.wall}, skin=${v.skin})`,
-    uniforms: (v) => [(2 * Math.PI) / v.cell, (v.wall / 2) * (1.5 / Math.sqrt(3)), v.skin],
-    glsl: (f, u) => `float d = ${f}(p); vec3 s = sin(${u(0)} * p), c = cos(${u(0)} * p);
-      float g = abs(dot(s, c.yzx)) / (1.7320508 * ${u(0)}) - ${u(1)};
-      if (${u(2)} > 0.) g = min(g, -(d + ${u(2)}));
+    label: 'Lattice', group: 'Offset', hint: 'Fill with a light, printable gyroid sheet or rods',
+    params: [
+      pick('kind', 'Kind', ['gyroid', 'fcc'], 'gyroid', { gyroid: 'Gyroid sheet', fcc: 'Face-centred rods' }),
+      num('cell', 'Cell', 3, 20, 0.1, 8), num('wall', 'Wall', 0.3, 3, 0.05, 0.8), num('skin', 'Skin', 0, 3, 0.05, 0),
+      { ...num('smooth', 'Round joints', 0, 3, 0.05, 0), when: (v) => v.kind === 'fcc' || !!v.skin }
+    ],
+    python: (v) => `.lattice(cell=${v.cell}, wall=${v.wall}, skin=${v.skin}${v.kind === 'gyroid' ? '' : `, kind="${v.kind}"`}${v.smooth ? `, smooth=${v.smooth}` : ''})`,
+    uniforms: (v) => [(2 * Math.PI) / v.cell, (v.wall / 2) * (1.5 / Math.sqrt(3)), v.skin, v.kind === 'fcc' ? 1 : 0, v.cell, v.wall / 2, v.smooth],
+    glsl: (f, u) => `float d = ${f}(p), g;
+      if (${u(3)} > .5) g = fcc(p, ${u(4)}, ${u(5)}, ${u(6)});
+      else { vec3 s = sin(${u(0)} * p), c = cos(${u(0)} * p); g = abs(dot(s, c.yzx)) / (1.7320508 * ${u(0)}) - ${u(1)}; }
+      if (${u(2)} > 0.) { float w = -(d + ${u(2)}); g = min(g, w) - soft(g, w, ${u(6)}); }
       return max(d, g);`,
     box: (b) => b, needsDistance: true, distorts: true
   }),

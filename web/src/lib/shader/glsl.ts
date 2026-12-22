@@ -20,6 +20,19 @@ vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x -
 
 // How far a soft seam of width k moves the surface, see blend() in src/benchysdf/_util.py.
 float soft(float a, float b, float k) { if (k <= 0.) return 0.; float h = max(k - abs(a - b), 0.) / k; return h * h * k * .25; }
+// Rods of radius r along both diagonals of every face of a grid of cubes of side a, joints rounded by k; see _fcc() in src/benchysdf/ops/offsets.py.
+float wrap(float x, float a) { return x - a * floor(x / a + .5); }
+float fcc(vec3 p, float a, float r, float k) {
+  float m = 1e9; bool first = true;
+  for (int n = 0; n < 3; n++) {
+    float x = p[(n + 1) % 3], y = p[(n + 2) % 3], z = wrap(p[n], a);
+    for (int s = 0; s < 2; s++) {
+      float d = length(vec2(z, wrap(s == 0 ? x + y : x - y, a) * .70710678)) - r;
+      m = first ? d : min(m, d) - soft(m, d, k); first = false;
+    }
+  }
+  return m;
+}
 // Distance to a corner from how far a point is beyond each of its two sides.
 float corner(vec2 q) { return length(max(q, 0.)) + min(max(q.x, q.y), 0.); }
 // The same for the eight corners of a box, see _outside() in src/benchysdf/shapes.py.

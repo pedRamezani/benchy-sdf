@@ -7,7 +7,7 @@ import pytest
 from helpers import brute, cloud, on_surface
 
 from benchysdf import MeshSDF, benchy_baked, box, cylinder, sphere
-from benchysdf._mesh import volume
+from benchysdf._mesh import check_closed, volume
 
 
 def test_booleans() -> None:
@@ -38,6 +38,7 @@ FIELDS = {
     "shell": lambda s: s.shell(1),
     "hollow": lambda s: s.hollow(1),
     "lattice": lambda s: s.lattice(8, 1, 1),
+    "lattice fcc": lambda s: s.lattice(8, 1, 1, kind="fcc", smooth=1.5),
     "ripple": lambda s: s.ripple(0.5, 6),
     "union": lambda s: s.union(sphere(9, (20, 0, 20)), smooth=4),
     "intersect": lambda s: s.intersect(sphere(20, (0, 0, 20)), smooth=4),
@@ -122,6 +123,93 @@ def test_lattice_wall_thickness() -> None:
     filled = (s(np.stack(np.meshgrid(t, t, t), -1)) < 0).mean()
     # A gyroid sheet has area 3.0915 per unit cell of side 1.
     assert filled * 10 / 3.0915 == pytest.approx(1, rel=0.12)
+
+
+def _rods(p: np.ndarray, cell: float, r: float) -> np.ndarray:
+    """Brute force: distance to every face diagonal of the cubes near the points, less the rod radius."""
+    c = np.array([[i & 1, i >> 1 & 1, i >> 2] for i in range(8)], float)
+    ends = []
+    for n in range(3):
+        on = c[c[:, n] == 0]  # the four corners of the face across axis n, in the order 00, 10, 01, 11
+        ends += [(on[0], on[3]), (on[1], on[2])]
+    a0, b0 = (np.array(e) * cell for e in zip(*ends, strict=True))
+    shifts = np.stack(np.meshgrid(*[np.arange(-1, 3)] * 3, indexing="ij"), -1).reshape(-1, 1, 3) * cell
+    a, b = (a0 + shifts).reshape(-1, 3), (b0 + shifts).reshape(-1, 3)
+    base = np.floor(p / cell) * cell
+    q = (p - base)[:, None]
+    e = b - a
+    t = np.clip(np.einsum("nsk,sk->ns", q - a, e) / (e * e).sum(1), 0, 1)
+    return np.linalg.norm(q - a - t[..., None] * e, axis=2).min(1) - r
+
+
+def _components(F: np.ndarray) -> int:
+    """Number of separate pieces of a mesh, by passing the smallest vertex number along edges."""
+    lab = np.arange(F.max() + 1)
+    while True:
+        m = lab[F].min(1)
+        new = lab.copy()
+        np.minimum.at(new, F, m[:, None])
+        new = new[new]
+        if np.array_equal(new, lab):
+            return len(np.unique(lab[np.unique(F)]))
+        lab = new
+
+
+def test_fcc_rods_are_exact_without_smoothing() -> None:
+    """smooth=0 is the plain minimum of the rods: exact outside them, as brute force over every rod finds."""
+    s = box(200, (0, 0, 0)).lattice(cell=8, wall=0.4, kind="fcc")
+    p = np.random.default_rng(3).uniform(-30, 30, (20000, 3))
+    np.testing.assert_allclose(s(p), _rods(p, 8, 0.2), atol=1e-9)
+
+
+def test_gyroid_without_smoothing_is_unchanged() -> None:
+    """The sheet and its skin as they were before the joints could be rounded."""
+    cube = box(40, (20, 20, 20))
+    p = cloud(cube, 20000)
+    k, d = 2 * np.pi / 10, cube(p)
+    sn, cs = np.sin(k * p), np.cos(k * p)
+    g = sn[:, 0] * cs[:, 1] + sn[:, 1] * cs[:, 2] + sn[:, 2] * cs[:, 0]
+    old = np.maximum(d, np.minimum(np.abs(g) / (np.sqrt(3) * k) - 0.5 * 1.5 / np.sqrt(3), -(d + 1)))
+    np.testing.assert_allclose(cube.lattice(10, 1, 1, smooth=0)(p), old, atol=1e-12)
+    assert cube.lattice(10, 1, 1, smooth=2)(p).min() < old.min()  # with smoothing the skin joint grows
+
+
+def test_smoothing_rounds_the_nodes_and_stays_a_bound() -> None:
+    sharp = box(200).lattice(cell=8, wall=0.4, kind="fcc")
+    soft = box(200).lattice(cell=8, wall=0.4, kind="fcc", smooth=1)
+    r = np.random.default_rng(4)
+    p = r.uniform(-20, 20, (400000, 3))
+    a, b = sharp(p), soft(p)
+    assert (b <= a + 1e-12).all()  # it only adds material
+    # Halfway along a rod, far from any node, nothing changes; at a node a fillet fills the crotch.
+    mid = np.array([[2.0, 2.0, 0.0]]) + [[0.3, -0.3, 0]]
+    assert soft(mid) == pytest.approx(sharp(mid))
+    crotch = np.array([[0.5, 0.0, 0.0]])  # between the rods leaving a corner at 45 degrees
+    assert sharp(crotch)[0] > 0 > soft(crotch)[0]
+    # Steepest slope between close pairs of points near the joints: never above 1.
+    near = p[np.abs(b) < 1.0]
+    q = near + r.normal(0, 0.02, near.shape)
+    slope = np.abs(soft(near) - soft(q)) / np.linalg.norm(near - q, axis=1)
+    assert slope.max() <= 1 + 1e-6
+
+
+def test_thin_rounded_rods_mesh_into_one_closed_solid() -> None:
+    """0.4 mm rods with rounded nodes inside a 1 mm skin: closed, in one piece, no rod lost, never beyond the mesh."""
+    s = box(16, (8, 8, 8)).lattice(cell=8, wall=0.4, skin=1, kind="fcc", smooth=0.6)
+    m = s.redistance(0.08)
+    check_closed(m.F)
+    assert _components(m.F) == 2  # the outside and the one cavity the rods cross: a rod come loose would add one
+    p = cloud(s, 200000, pad=0)
+    assert volume(m.V, m.F) == pytest.approx((s(p) < 0).mean() * 16**3, rel=0.03)
+    # The field never claims more room than there is, as brute force on the mesh measures.
+    q = np.concatenate([
+        cloud(s, 2000, pad=1),
+        on_surface(m, 2000) + np.random.default_rng(5).normal(0, 0.1, (2000, 3)),
+    ])
+    d, w = brute(m, q)
+    v = s(q)
+    assert (np.abs(v) <= np.abs(d) + 0.03).all()
+    assert (np.sign(v) == np.where(w > 0.5, -1, 1))[np.abs(d) > 0.05].all()
 
 
 def test_double_offsets() -> None:

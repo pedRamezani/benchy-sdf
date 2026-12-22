@@ -33,6 +33,17 @@ b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your o
 | Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
 | Cut and fold | cut, elongate, symmetrize | same |
 
+### Lattices
+
+`lattice` replaces the inside with a structure that repeats every `cell` mm. `wall` is how thick it is and `skin` keeps that much solid wall behind the surface.
+
+```python
+b.lattice(cell=8, wall=1, skin=1)  # a gyroid sheet
+b.lattice(cell=8, wall=0.4, skin=1, kind="fcc", smooth=0.6)  # 0.4 mm rods with rounded nodes
+```
+
+`kind="fcc"` is the face-centred cubic lattice: rods `wall` mm across along both diagonals of every face of the cubes. Without `smooth` the rods meet in sharp corners and the distance to them is exact. `smooth=` (mm) joins them with the same soft minimum as `union(smooth=)`, so a fillet about that wide grows where rods meet each other or the skin, and nowhere else. That makes the nodes stronger, and 0.4 mm rods with `smooth=0.6` still mesh into one closed solid. A soft minimum mixes the slopes of the rods it joins, so it never gets steeper than 1 and stays a safe bound for meshing and the preview's ray steps; `tests/test_fields.py` measures that. On the gyroid, `smooth` rounds only the joint with the skin. In the app this is **Lattice**, with **Kind** and **Round joints**.
+
 ## Weight and balance
 
 ```python

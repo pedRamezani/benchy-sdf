@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from benchysdf import sdf
+from benchysdf._util import Lattice, blend
 
 if TYPE_CHECKING:
     from benchysdf._util import Fn
@@ -37,11 +38,22 @@ class Offsets:
 
         return sdf.Field(f, self.bounds)
 
-    def lattice(self: SDF, cell: float = 8.0, wall: float = 0.8, skin: float = 0.0) -> sdf.Field:
-        """Replace the inside with a gyroid sheet: `cell` mm period, about `wall` mm thick.
+    def lattice(
+        self: SDF,
+        cell: float = 8.0,
+        wall: float = 0.8,
+        skin: float = 0.0,
+        kind: Lattice = "gyroid",
+        smooth: float = 0.0,
+    ) -> sdf.Field:
+        """Replace the inside with a lattice repeating every `cell` mm, its walls or rods about `wall` mm thick.
 
-        skin > 0 also keeps that much solid wall behind the original surface.
+        kind "gyroid" is a curved sheet; "fcc" is the face-centred cubic lattice of rods along the diagonals of
+        every cube face. skin > 0 also keeps that much solid wall behind the original surface. smooth > 0 rounds
+        the joints where rods meet each other or the skin, with fillets about that many mm wide.
         """
+        if kind not in ("gyroid", "fcc"):
+            raise ValueError("kind must be 'gyroid' or 'fcc'")
         src = sdf.measured(self)
         k = 2 * np.pi / cell
         # |grad g| <= sqrt(3) k everywhere and averages about 1.5 k on the sheet itself.
@@ -49,11 +61,15 @@ class Offsets:
 
         def f(p: np.ndarray) -> np.ndarray:
             d = src(p)
-            s, c = np.sin(k * p), np.cos(k * p)
-            g = s[:, 0] * c[:, 1] + s[:, 1] * c[:, 2] + s[:, 2] * c[:, 0]
-            inner = np.abs(g) / (np.sqrt(3) * k) - half
+            if kind == "fcc":
+                inner = _fcc(p, cell, wall / 2, smooth)
+            else:
+                s, c = np.sin(k * p), np.cos(k * p)
+                g = s[:, 0] * c[:, 1] + s[:, 1] * c[:, 2] + s[:, 2] * c[:, 0]
+                inner = np.abs(g) / (np.sqrt(3) * k) - half
             if skin > 0:
-                inner = np.minimum(inner, -(d + skin))
+                solid = -(d + skin)
+                inner = np.minimum(inner, solid) - blend(inner, solid, smooth)
             return np.maximum(d, inner)
 
         return sdf.Field(f, self.bounds, shrunk=True)
@@ -81,3 +97,24 @@ class Offsets:
     def fill_creases(self: SDF, r: float, voxel: float = 0.25) -> sdf.Field:
         """Fillet inside corners to radius r, to within about one voxel. Gaps narrower than 2 r close up."""
         return self.inflate(r).redistance(voxel).inflate(-r)
+
+
+def _fcc(p: np.ndarray, cell: float, r: float, smooth: float) -> np.ndarray:
+    """Distance to rods of radius r along both diagonals of every face of a cubic grid of `cell` mm.
+
+    Seen end on, each of the six families of parallel rods is a rectangular grid, so rounding finds the nearest
+    rod of a family. The soft minimum of 1-Lipschitz distances is a weighted mean of their gradients wherever
+    it blends, so it stays 1-Lipschitz: a safe bound.
+    """
+
+    def wrap(x: np.ndarray) -> np.ndarray:
+        return x - cell * np.round(x / cell)
+
+    q, rods = wrap(p), []
+    for n in range(3):  # the faces across axis n hold the diagonals of the other two axes
+        a, b = p[:, (n + 1) % 3], p[:, (n + 2) % 3]
+        rods += [np.hypot(q[:, n], wrap(w) / np.sqrt(2)) - r for w in (a + b, a - b)]
+    out = rods[0]
+    for d in rods[1:]:
+        out = np.minimum(out, d) - blend(out, d, smooth)
+    return out
