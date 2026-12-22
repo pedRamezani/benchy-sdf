@@ -2,10 +2,11 @@
   import { AXES } from '../lib/ops';
   import type { Slice } from '../lib/renderer';
   import Icon from './Icon.svelte';
+  import Keys from './Keys.svelte';
   import Select from './Select.svelte';
 
-  /** Along the bottom of the preview: the slice through the shape, and whether the open shape shows arms or rings. */
-  let { slice = $bindable(), turn = $bindable(), placeable, unit, hidden }: { slice: Slice; turn: boolean; /** The open line places a shape, so it can be turned. */ placeable: boolean; unit: number; /** Covered by the sheet. */ hidden: boolean } = $props();
+  /** Along the bottom of the preview: the slice through the shape, whether the open shape shows arms or rings, and the list of keys. */
+  let { slice = $bindable(), turn = $bindable(), placeable, unit, hidden, keys }: { slice: Slice; turn: boolean; /** The open line places a shape, so it can be turned. */ placeable: boolean; unit: number; /** Covered by the sheet. */ hidden: boolean; /** Show the Keys button here; on a phone it is in the sheet. */ keys: boolean } = $props();
 </script>
 
 <div class="tools" inert={hidden}>
@@ -23,12 +24,17 @@
       <button type="button" aria-pressed={turn} onclick={() => (turn = true)}><Icon name="turn" />Turn</button>
     </div>
   {/if}
+  {#if keys}<div class="keys"><Keys /></div>{/if}
 </div>
 
 <style>
   /* One row; without room for both, the handles go above the slice. */
   .tools { position: absolute; left: var(--space-md); right: var(--space-md); bottom: var(--tools-bottom, var(--space-md)); display: flex; flex-wrap: wrap-reverse; align-items: center; gap: var(--space-sm); pointer-events: none; }
   .tools > * { pointer-events: auto; }
+  /* In the far corner, on the row of the other tools, away from the edits in the header. */
+  .keys { margin-left: auto; }
+  .keys :global(.btn) { background: var(--color-paper); }
+  .keys :global(.btn:hover) { background: var(--color-paper-3); }
   .mode { display: flex; font-size: var(--text-sm); }
   .mode button { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-muted); background: var(--color-paper); color: var(--color-ink-2); font: inherit; cursor: pointer; }
   .mode button:first-child { border-radius: var(--radius-card) 0 0 var(--radius-card); }

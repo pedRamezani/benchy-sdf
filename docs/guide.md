@@ -45,7 +45,7 @@ This is the solid filled throughout; a print with infill weighs less. Meshes and
 
 ## Shapes to combine
 
-`box`, `sphere`, `cylinder`, `capsule`, `cone`, `prism` and `torus` are exact and take every operation the boat does. Start from one, or put it, with its own operations, inside another shape:
+`box`, `frame` (the edges of a box), `sphere`, `sector` (a cone with a round top, cut from a ball), `cylinder`, `capsule`, `cone`, `round_cone` (two balls and the cone between them), `prism`, `pyramid`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `torus` and `link` (a chain link) are exact and take every operation the boat does. `box` and `cylinder` take `rounding=` for round edges, and `torus(angle=)` keeps an arc of the ring with round ends. Start from one, or put it, with its own operations, inside another shape:
 
 ```python
 from benchysdf import benchy, box, cylinder, prism
@@ -133,3 +133,5 @@ While an operation is open, the preview shows what it works with, and the view k
 - **What is thrown away**, see-through, for Cut, Mirror half, Subtract and Keep the overlap.
 
 The point under the pointer shows an arm for each value it sets. Pointing at a dot or an arm lights up its control in the panel, and pointing at a control lights up its arm. Dragging a dot follows the pointer; a drag that starts along an arm changes that value alone, and Shift always does. A focused dot also takes the arrow keys: left and right for its first value, up and down for its last, one step of the control at a time, or ten with Shift.
+
+Everything works from the keyboard too, and **Keys** in the lower right corner of the preview (in the sheet on a phone), or `?`, lists the keys. Tab goes from the view to the dots of the open line, then to the panel. The dot of a shape moves with the arrow keys like the others: left and right along x, up and down along z, Page Up and Page Down along y. Enter on it shows its rings, and a focused ring turns the shape by 1° per press, or to the next 15° with Shift. Undo is Ctrl+Z (⌘Z on a Mac), redo Ctrl+Shift+Z or Ctrl+Y. Lists open with Enter or the arrow keys, and Escape closes them. On a phone, the arrow keys on the handle of the sheet move it between its stops.

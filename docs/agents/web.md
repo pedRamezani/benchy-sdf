@@ -24,6 +24,7 @@ Svelte 5 with runes and Vite, no SvelteKit.
 - The boat's variants share one brick atlas; `Renderer.use()` swaps only the coarse grid and the brick index.
 - Away from the surface the model is a coarse grid, read as a cubic spline (`wide()` in `shader/glsl.ts`, weights from `spline()` in `data.ts`). Straight interpolation shows as stairs as soon as a wide seam or an offset puts the surface there. It is compiled in only if an operation `measures()` distances.
 - A deformed shape answers with values that are too small. Operations that `measures()` distances need real ones, so `renderer.measure()` lets the GPU find the closest spot on the surface for every point of a grid (`MEASURE` in `shader/programs.ts`, run by `measure.ts`) and `map()` reads that. It happens once per change of the deformed part, coarser while a slider moves. Do not go back to dividing by the slope: it is wrong more than a mm or two from the surface, and slow. The STL download reads the same field.
+- Everything a pointer does also works from the keyboard, with a visible focus (issue #3). Only the dot of the open line is a tab stop (`tabindex={i === active ? 0 : -1}` in `Places.svelte`), so Tab goes from the view to it and its rings, then to the panel. Its arrow keys use the same axes as the dots of an operation; a ring is a `role="slider"`. A list that opens away from its button (the Add operation menu) takes the focus and gives it back on Escape. A new key goes into the list in `Keys.svelte` and is checked in `keyboard.e2e.ts`.
 - On a phone every number field goes to the top of the sheet when tapped (`focused()` in `App.svelte`). Inside another page the keyboard can shrink the app, so its size is not updated while a field is open (`sized()`).
 - `touch-action` does nothing on parts of an SVG: set it on the HTML element around them, and test drags with real touch events.
 - Once the view rests, `Viewport.svelte` averages eight pictures, each shifted by part of a pixel, for smooth edges. Anything new stops that after the current picture.
@@ -34,7 +35,7 @@ Svelte 5 with runes and Vite, no SvelteKit.
 ## Tests
 
 - `npm test` covers logic and needs no browser.
-- `npm run test:e2e` runs the app in a browser, one file per feature (`parity`, `editing`, `handles`, `touch`, `files`; shared setup in `tests/e2e.ts`). `parity.e2e.ts` compares the shader with Python. It needs a GPU. It uses an installed Chrome or Brave; set `BROWSER_PATH` for another Chromium.
+- `npm run test:e2e` runs the app in a browser, one file per feature (`parity`, `editing`, `handles`, `guides`, `touch`, `files`, `keyboard`; shared setup in `tests/e2e.ts`). `parity.e2e.ts` compares the shader with Python. It needs a GPU. It uses an installed Chrome or Brave; set `BROWSER_PATH` for another Chromium.
 
 ## Design
 

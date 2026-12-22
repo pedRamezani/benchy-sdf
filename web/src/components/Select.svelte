@@ -35,7 +35,8 @@
     const steps: Record<string, number> = { ArrowDown: active + 1, ArrowUp: active - 1, Home: 0, End: options.length - 1 };
     if (e.key === 'Tab') { if (open) list!.hidePopover(); return; }
     if (e.key === 'Enter' || e.key === ' ') { if (open) choose(active); else list!.showPopover(); }
-    else if (e.key in steps) { if (open) go(steps[e.key]); else list!.showPopover(); }
+    // Up and down open it at the current option, Home and End at the first and last.
+    else if (e.key in steps) { if (!open) list!.showPopover(); if (open || e.key === 'Home' || e.key === 'End') go(steps[e.key]); }
     else if (e.key.length === 1) {
       typed = e.timeStamp - typedAt < 600 ? typed + e.key.toLowerCase() : e.key.toLowerCase();
       typedAt = e.timeStamp;

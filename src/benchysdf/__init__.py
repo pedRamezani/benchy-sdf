@@ -6,8 +6,9 @@
     b.stretch(z=1.5).twist(1.0).inflate(0.5)    # chain operations
     b.save("out.3mf")
 
-`load("part.stl")` gives the same for any other closed model, and `box`, `sphere`, `cylinder`, `capsule`,
-`cone`, `prism` and `torus` are shapes to start from or to put inside `union`, `subtract` and `intersect`.
+`load("part.stl")` gives the same for any other closed model, and `box`, `frame`, `sphere`, `sector`,
+`cylinder`, `capsule`, `cone`, `round_cone`, `prism`, `pyramid`, `tetrahedron`, `octahedron`, `dodecahedron`,
+`icosahedron`, `torus` and `link` are shapes to start from or to put inside `union`, `subtract` and `intersect`.
 `implicit` makes one from any equation f(x, y, z) = 0.
 
 There are two kinds of field, and `.exact` tells you which one you hold:
@@ -22,7 +23,25 @@ from benchysdf.loading import benchy, benchy_baked, load
 from benchysdf.mass import Mass
 from benchysdf.path import Path
 from benchysdf.sdf import SDF, BakedSDF, Field, MeshSDF
-from benchysdf.shapes import box, capsule, cone, cylinder, implicit, prism, sphere, torus
+from benchysdf.shapes import (
+    box,
+    capsule,
+    cone,
+    cylinder,
+    dodecahedron,
+    frame,
+    icosahedron,
+    implicit,
+    link,
+    octahedron,
+    prism,
+    pyramid,
+    round_cone,
+    sector,
+    sphere,
+    tetrahedron,
+    torus,
+)
 
 __all__ = [
     "SDF",
@@ -37,9 +56,18 @@ __all__ = [
     "capsule",
     "cone",
     "cylinder",
+    "dodecahedron",
+    "frame",
+    "icosahedron",
     "implicit",
+    "link",
     "load",
+    "octahedron",
     "prism",
+    "pyramid",
+    "round_cone",
+    "sector",
     "sphere",
+    "tetrahedron",
     "torus",
 ]

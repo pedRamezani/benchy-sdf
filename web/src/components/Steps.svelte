@@ -30,7 +30,7 @@
   const adding = $derived(desk.adding === pipe), full = $derived(count(desk.whole) >= MAX_OPS);
   const short = (s: string) => (s.length > 20 ? `${s.slice(0, 18)}…` : s);
 
-  let list = $state<HTMLElement>(), picker = $state<HTMLInputElement>();
+  let list = $state<HTMLElement>(), picker = $state<HTMLInputElement>(), menu = $state<HTMLElement>(), adder = $state<HTMLButtonElement>();
   const toggle = (what: Op | Source) => (desk.open = desk.open === what ? undefined : what);
   async function add(id: string) {
     desk.remember();
@@ -43,6 +43,24 @@
     await tick();
     const panel = list?.closest('.scroll'), item = list?.lastElementChild;
     if (panel && item) panel.scrollTop += item.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    // The list it was chosen from is gone, so the focus goes to the new line.
+    item?.querySelector<HTMLElement>('.code')?.focus({ preventScroll: true });
+  }
+  /** Opens or closes the list of operations. It opens above its button, so the focus goes into it. */
+  async function listing(open: boolean) {
+    desk.adding = open ? pipe : undefined;
+    await tick();
+    if (open) menu?.querySelector('button')?.focus();
+  }
+  /** Up and down move through the list, Home and End to its ends, Escape closes it and goes back to its button. */
+  function roam(e: KeyboardEvent) {
+    const all = [...(menu?.querySelectorAll('button') ?? [])], at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to: Partial<Record<string, number>> = { ArrowDown: Math.min(all.length - 1, at + 1), ArrowUp: Math.max(0, at - 1), Home: 0, End: all.length - 1 };
+    if (e.key === 'Escape') { e.preventDefault(); desk.adding = undefined; adder?.focus(); return; }
+    const go = to[e.key];
+    if (go === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    all[go].focus();
   }
   function set(op: Op, key: string, v: number | string) {
     // Choosing what the other choice already holds swaps the two.
@@ -136,7 +154,9 @@
   {#if !depth && !pipe.ops.length}<p class="empty">Nothing applied yet. Each operation you add becomes one line here.</p>{/if}
 
   {#if adding}
-    <div class="menu">
+    <!-- The keys are handled here for the buttons inside, which keep their own. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="menu" bind:this={menu} onkeydown={roam}>
       {#each GROUPS as group (group)}
         <h3>{group}</h3>
         <ul>
@@ -147,7 +167,7 @@
       {/each}
     </div>
   {/if}
-  <button type="button" class="add {depth ? 'small' : 'btn'}" aria-expanded={adding} disabled={full && !adding} onclick={() => (desk.adding = adding ? undefined : pipe)}>
+  <button bind:this={adder} type="button" class="add {depth ? 'small' : 'btn'}" aria-expanded={adding} disabled={full && !adding} onclick={() => void listing(!adding)}>
     <Icon name={adding ? 'remove' : 'add'} />{adding ? 'Close the list' : full ? `Limit of ${MAX_OPS} reached` : depth ? `Add to ${short(name)}` : 'Add operation'}
   </button>
 </div>
