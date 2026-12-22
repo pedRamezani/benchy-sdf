@@ -44,6 +44,22 @@ test('downloads a 3MF in mm by default', async ({ page }) => {
   expect(x).toBeCloseTo(60, 0); expect(y).toBeCloseTo(31, 0); expect(z).toBeCloseTo(48, 0);
 });
 
+test('an export can be cancelled while it runs', async ({ page }) => {
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.getByRole('combobox', { name: 'Detail' }).click();
+  await page.getByRole('option', { name: '0.1 mm' }).click();
+  await page.getByRole('button', { name: 'Download 3MF' }).click();
+  const cancel = page.getByRole('button', { name: /^Cancel export, meshing, \d+%$/ });
+  await expect(cancel).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Export' })).toBeDisabled();
+  await cancel.click();
+  await expect(page.getByText('Export cancelled.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download 3MF' })).toBeEnabled();
+  await page.waitForTimeout(1000);
+  expect(downloads).toBe(0);
+});
+
 test('Open in OrcaSlicer uploads a 3MF and links the slicer to it', async ({ page }) => {
   const url = 'https://benchysdf.fyi/f/0123456789abcdef0123456789abcdef/box.3mf';
   let posted: { name: string | null; body: Buffer | null } | undefined;

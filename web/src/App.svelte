@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Divider from './components/Divider.svelte';
+  import ExportButton from './components/ExportButton.svelte';
   import Icon from './components/Icon.svelte';
   import Keys from './components/Keys.svelte';
   import Program from './components/Program.svelte';
@@ -46,6 +47,8 @@
   // The last file sent to a slicer: the note links to it, and offers it as a download if the slicer did not open.
   let sent = $state.raw<{ href: string; file: Blob; name: string; slicer: string }>();
   let uploading = $state(false);
+  // Stops the export that is running.
+  let stop: AbortController | undefined;
   function aim(t: Target) {
     target = t; sent = undefined;
     localStorage.setItem('benchysdf.target', t);
@@ -182,16 +185,17 @@
   async function send() {
     if (!renderer || busy) return;
     busy = 0.01; note = ''; sent = undefined;
+    const abort = (stop = new AbortController()), { signal } = abort;
     const to = target, format = to === 'stl' ? 'stl' : '3mf', name = stem(pipe.source, own?.name);
     try {
-      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, format, (t) => (busy = Math.max(0.01, t)));
+      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, format, (t) => (busy = Math.max(0.01, t)), signal);
       if (!stats.triangles) throw new Error('nothing is left of the shape');
       const blob = new Blob([file], { type: `model/${format}` });
       if (isSlicer(to)) {
         uploading = true;
         // A link the person follows, not a jump made for them: meshing can outlast the click that allows a page to open
         // an app, and a browser without the slicer would leave the page for an error.
-        const href = link(to, await upload(blob, name)), done = { href, file: blob, name: `${name}.3mf`, slicer: SLICERS[to].name };
+        const href = link(to, await upload(blob, name, signal)), done = { href, file: blob, name: `${name}.3mf`, slicer: SLICERS[to].name };
         sent = done;
         note = `${summary(stats)}. Uploaded for ${KEEP_MINUTES} minutes.`;
         // The link stops working on the site, so it goes from the page too; the download stays.
@@ -200,8 +204,9 @@
         await save(`${name}.${format}`, blob);
         note = summary(stats);
       }
-    } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : String(e)}`; }
+    } catch (e) { note = signal.aborted ? 'Export cancelled.' : `Export failed: ${e instanceof Error ? e.message : String(e)}`; }
     busy = 0; uploading = false;
+    if (stop === abort) stop = undefined;
   }
 </script>
 
@@ -209,9 +214,6 @@
 
 {#snippet examples()}
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
-{/snippet}
-{#snippet targetChoice()}
-  <Select label="Export" value={target} options={choices} onchange={aim} />
 {/snippet}
 {#snippet details()}
   <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (picked = mm)} />
@@ -226,10 +228,8 @@
       <button type="button" class="btn" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="Redo ({mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})" disabled={!history.ahead.length} onclick={() => history.redo()}><Icon name="redo" /></button>
     </div>
     <div class="export">
-      {#if !phone}{@render details()}{@render targetChoice()}{/if}
-      <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={send} title={isSlicer(target) ? `Uploads the mesh for ${KEEP_MINUTES} minutes so ${SLICERS[target].name} can fetch it` : undefined}>
-        {#if !busy}<Icon name={isSlicer(target) ? 'layers' : 'download'} />{/if}{busy ? (uploading ? 'Uploading' : `Meshing ${Math.round(busy * 100)}%`) : isSlicer(target) ? `Open in ${SLICERS[target].name}` : `Download ${target.toUpperCase()}`}
-      </button>
+      {#if !phone}{@render details()}{/if}
+      <ExportButton {target} options={choices} {busy} {uploading} disabled={!renderer} short={phone} onchoose={aim} onsend={() => void send()} oncancel={() => stop?.abort()} />
     </div>
   </header>
 
@@ -269,7 +269,7 @@
         <button type="button" class="btn" onclick={() => void copy()}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
       <div class="scroll" inert={phone && sheet.stop === 0} onfocusin={focused}>
-        {#if phone}<div class="choices">{@render examples()}{@render details()}{@render targetChoice()}<Keys /></div>{/if}
+        {#if phone}<div class="choices">{@render examples()}{@render details()}<Keys /></div>{/if}
         <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
       </div>
     </section>
@@ -299,7 +299,7 @@
   .phone header { position: absolute; inset: 0 0 auto; z-index: var(--z-raised); border: 0; background: none; pointer-events: none; }
   .phone header .btn { pointer-events: auto; }
   .phone header .btn:not(.btn--primary) { background: var(--color-paper-2); }
-  .phone h1 { margin: 0 auto 0 0; }
+  .phone h1 { min-width: 0; margin: 0 auto 0 0; overflow: hidden; text-overflow: ellipsis; }
   .phone .export { margin: 0; }
   .phone main { position: absolute; inset: 0; display: block; }
   .phone .stage { height: var(--tall); }

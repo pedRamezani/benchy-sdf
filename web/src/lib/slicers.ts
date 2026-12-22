@@ -13,9 +13,9 @@
 export const KEEP_MINUTES = 15;
 
 export const SLICERS = {
-  orca: { name: 'OrcaSlicer', scheme: 'orcaslicer' },
-  cura: { name: 'Cura', scheme: 'cura' },
-  creality: { name: 'Creality Print', scheme: 'crealityprintlink' }
+  orca: { name: 'OrcaSlicer', short: 'Orca', scheme: 'orcaslicer' },
+  cura: { name: 'Cura', short: 'Cura', scheme: 'cura' },
+  creality: { name: 'Creality Print', short: 'Creality', scheme: 'crealityprintlink' }
 } as const;
 export type Slicer = keyof typeof SLICERS;
 export type Target = 'stl' | '3mf' | Slicer;
@@ -37,8 +37,8 @@ export function targets(canUpload: boolean): { value: Target; label: string; ico
 }
 
 /** Uploads a 3MF and gives the https URL it can be fetched from for the next `KEEP_MINUTES`. */
-export async function upload(file: Blob, name: string): Promise<string> {
-  const response = await fetch(`/api/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'model/3mf' } });
+export async function upload(file: Blob, name: string, signal?: AbortSignal): Promise<string> {
+  const response = await fetch(`/api/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: file, headers: { 'Content-Type': 'model/3mf' }, signal });
   const answer = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
   if (!response.ok || !answer.url) throw new Error(answer.error ?? `the upload failed (${response.status})`);
   return answer.url;
