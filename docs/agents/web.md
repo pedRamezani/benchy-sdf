@@ -37,11 +37,13 @@ Svelte 5 with runes and Vite, no SvelteKit.
 
 `worker/index.ts` is the Cloudflare Worker in front of the app. `wrangler.jsonc` sends only `/api/*` and `/f/*` to it; everything else is the static `dist/`. `POST /api/files` keeps a 3MF in the R2 bucket `benchy-sdf-files` under 128 random bits and answers its URL; `GET /f/<key>/<name>.3mf` serves it for 15 minutes (`KEEP_MINUTES` in `slicers.ts`, which the page also shows). It refuses what is not a zip, more than 64 MB (`MAX_BYTES`), and more than 10 uploads a minute from one address (the `UPLOADS` rate limit). `Env` types only what it uses, so the tests run it in Node against a bucket kept in a `Map`.
 
-The bucket and its cleanup are made once, by hand, before the first deploy that has the binding (a deploy fails while the bucket is missing):
+Previews (other branches) inherit no bindings, so `wrangler.jsonc` repeats them under `previews`, with their own bucket `benchy-sdf-files-preview` and rate-limit namespace. A binding missing there makes the worker throw (Cloudflare error 1101). Both buckets and their cleanup are made once, by hand:
 
 ```sh
-npx wrangler r2 bucket create benchy-sdf-files
-npx wrangler r2 bucket lifecycle add benchy-sdf-files expire-day --expire-days 1   # a day is the shortest R2 allows
+for b in benchy-sdf-files benchy-sdf-files-preview; do
+  npx wrangler r2 bucket create $b
+  npx wrangler r2 bucket lifecycle add $b expire-day --expire-days 1   # a day is the shortest R2 allows
+done
 ```
 
 `npm run build && npx wrangler dev` serves the app with the worker on localhost:8787 and a local bucket; `npx wrangler deploy --dry-run` checks the config and the bindings.
