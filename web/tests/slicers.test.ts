@@ -1,8 +1,8 @@
 import { inflateRawSync } from 'node:zlib';
 import { expect, test } from 'vitest';
 import { measure, stl, threemf, zip } from '../src/lib/mesher';
-import { link, targets, uploads } from '../src/lib/slicers';
-import worker, { type Env, filename, KEEP_MS, MAX_BYTES } from '../worker';
+import { link, minutes, notice, targets, uploads } from '../src/lib/slicers';
+import worker, { client, type Env, filename, KEEP_MS, MAX_BYTES, MAX_STORED } from '../worker';
 
 /** The entries of a zip with their CRC-32 checked, read from the central directory the way slicers read it. */
 function unzip(file: ArrayBuffer): Map<string, string> {
@@ -76,29 +76,45 @@ test('slicers are offered only where the page can upload', () => {
   expect(targets(true).map((t) => t.value)).toEqual(['3mf', 'stl', 'orca', 'cura', 'creality']);
 });
 
-/** The worker with R2 and the rate limit kept in memory. `allowed` uploads pass the limit. */
+/**
+ * The worker with R2 and the rate limit kept in memory. `allowed` uploads pass the limit; `calls` counts R2 operations,
+ * so a test can see that a refused upload made none.
+ */
 function site(allowed = Infinity) {
-  const stored = new Map<string, { body: ArrayBuffer; type: string; disposition: string; uploaded: Date }>();
+  const stored = new Map<string, { body: ArrayBuffer; size: number; type: string; disposition: string; uploaded: Date }>();
+  const calls = { put: 0, list: 0 }, keys: string[] = [];
+  let truncated = false;
   const env: Env = {
     FILES: {
-      put: (key, body, { httpMetadata }) => { stored.set(key, { body, type: httpMetadata.contentType, disposition: httpMetadata.contentDisposition, uploaded: new Date() }); return Promise.resolve(); },
+      put: async (key, body, { httpMetadata }) => {
+        calls.put++;
+        const bytes = await new Response(body).arrayBuffer();
+        stored.set(key, { body: bytes, size: bytes.byteLength, type: httpMetadata.contentType, disposition: httpMetadata.contentDisposition, uploaded: new Date() });
+      },
       get: (key) => {
         const f = stored.get(key);
-        return Promise.resolve(f ? { body: new Blob([f.body]).stream(), size: f.body.byteLength, uploaded: f.uploaded, writeHttpMetadata: (h: Headers) => { h.set('Content-Type', f.type); h.set('Content-Disposition', f.disposition); } } : null);
+        return Promise.resolve(f ? { body: new Blob([f.body]).stream(), size: f.size, uploaded: f.uploaded, writeHttpMetadata: (h: Headers) => { h.set('Content-Type', f.type); h.set('Content-Disposition', f.disposition); } } : null);
       },
-      delete: (key) => { stored.delete(key); return Promise.resolve(); }
+      delete: (key) => { stored.delete(key); return Promise.resolve(); },
+      list: () => { calls.list++; return Promise.resolve({ objects: [...stored.values()].map((o) => ({ size: o.size })), truncated }); }
     },
-    UPLOADS: { limit: () => Promise.resolve({ success: allowed-- > 0 }) },
+    UPLOADS: { limit: ({ key }) => { keys.push(key); return Promise.resolve({ success: allowed-- > 0 }); } },
     ASSETS: { fetch: () => Promise.resolve(new Response('the app')) }
   };
   const call = (path: string, init?: RequestInit) => worker.fetch(new Request(`https://benchysdf.fyi${path}`, init), env);
-  return { stored, call };
+  return { stored, calls, keys, call, fill: (size: number, cut = false) => { stored.set('x'.repeat(32), { body: new ArrayBuffer(0), size, type: '', disposition: '', uploaded: new Date() }); truncated = cut; } };
 }
-const zipped = () => new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3]).buffer;
 
-test('the worker keeps a 3MF behind a random link for a while', async () => {
-  const { stored, call } = site();
-  const posted = await call('/api/files?name=my boat!', { method: 'POST', body: zipped() });
+/** An upload as the page sends it, with any header replaced or (as null) left out. */
+function upload(body: Uint8Array, headers: Record<string, string | null> = {}): RequestInit {
+  const all: Record<string, string | null> = { 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'model/3mf', 'Content-Length': String(body.length), 'CF-Connecting-IP': '203.0.113.7', ...headers };
+  return { method: 'POST', body: body.slice().buffer, headers: Object.fromEntries(Object.entries(all).filter((e): e is [string, string] => e[1] !== null)) };
+}
+const made = async () => new Uint8Array(await threemf(cube));
+
+test('the worker keeps a 3MF behind a random link for an hour', async () => {
+  const { stored, call } = site(), file = await made();
+  const posted = await call('/api/files?name=my boat!', upload(file));
   expect(posted.status).toBe(201);
   const { url } = await posted.json() as { url: string };
   expect(url).toMatch(/^https:\/\/benchysdf\.fyi\/f\/[0-9a-f]{32}\/my-boat\.3mf$/);
@@ -106,23 +122,77 @@ test('the worker keeps a 3MF behind a random link for a while', async () => {
   expect(got.status).toBe(200);
   expect(got.headers.get('Content-Type')).toBe('model/3mf');
   expect(got.headers.get('Content-Disposition')).toBe('attachment; filename="my-boat.3mf"');
-  expect(new Uint8Array(await got.arrayBuffer())).toEqual(new Uint8Array(zipped()));
+  expect(new Uint8Array(await got.arrayBuffer())).toEqual(file);
 
+  // After the hour the link stops working; the file stays for the lifecycle rule to delete.
   const [key] = stored.keys();
   stored.get(key)!.uploaded = new Date(Date.now() - KEEP_MS - 1);
   expect((await call(path)).status).toBe(404);
-  expect(stored.size).toBe(0);
+  expect(stored.size).toBe(1);
   expect((await call('/f/not-a-key/boat.3mf')).status).toBe(200); // not ours: the app's 404 page, from the assets
 });
 
-test('the worker refuses what is not a 3MF, too big, or too often', async () => {
-  const { stored, call } = site(2);
-  expect((await call('/api/files', { method: 'POST', body: 'hello' })).status).toBe(415);
-  expect((await call('/api/files', { method: 'POST', body: new Uint8Array(MAX_BYTES + 1) })).status).toBe(413);
-  expect((await call('/api/files', { method: 'POST', body: zipped() })).status).toBe(429);
+test('the worker takes uploads only from its own page', async () => {
+  const { stored, calls, call } = site(), file = await made();
+  expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': 'cross-site' }))).status).toBe(403);
+  expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': 'same-site' }))).status).toBe(403);
+  expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null, Origin: 'https://example.com' }))).status).toBe(403);
+  expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null }))).status).toBe(403);
+  expect(calls).toEqual({ put: 0, list: 0 });
+  expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null, Origin: 'https://benchysdf.fyi' }))).status).toBe(201);
+  expect(stored.size).toBe(1);
+});
+
+test('the worker refuses what the page did not make, before any R2 operation', async () => {
+  const { calls, call } = site(), file = await made();
+  const other = new Uint8Array(await zip([['3D/3dmodel.model', ['<model/>']]]));
+  expect((await call('/api/files', upload(file, { 'Content-Type': 'application/zip' }))).status).toBe(415);
+  expect((await call('/api/files', upload(other))).status).toBe(415); // a zip, but not starting like a 3MF from the page
+  expect((await call('/api/files', upload(new TextEncoder().encode('hello')))).status).toBe(415);
+  expect((await call('/api/files', upload(file, { 'Content-Length': null }))).status).toBe(411);
+  expect((await call('/api/files', upload(file, { 'Content-Length': 'lots' }))).status).toBe(411);
+  expect((await call('/api/files', upload(file, { 'Content-Length': String(MAX_BYTES + 1) }))).status).toBe(413);
   expect((await call('/api/files')).status).toBe(405);
-  expect(stored.size).toBe(0);
-  expect(await (await call('/')).text()).toBe('the app');
+  expect(calls).toEqual({ put: 0, list: 0 });
+});
+
+test('the worker counts uploads per address, and an IPv6 /64 as one', async () => {
+  const { calls, keys, call } = site(2), file = await made();
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b:1::1' }))).status).toBe(201);
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b:ffff::2' }))).status).toBe(201);
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b::3' }))).status).toBe(429);
+  expect(new Set(keys)).toEqual(new Set(['2001:db8:a:b::/64']));
+  expect(calls.put).toBe(2);
+  expect(client('203.0.113.7')).toBe('203.0.113.7');
+  expect(client('2003:CB:7722:AE00:CC88:FBDE:739A:B6A0')).toBe('2003:cb:7722:ae00::/64');
+  expect(client('2001:db8::1')).toBe('2001:db8:0:0::/64');
+  expect(client('::1')).toBe('0:0:0:0::/64');
+});
+
+test('the worker stops taking files when the bucket holds a gigabyte', async () => {
+  const { calls, call, fill } = site(), file = await made();
+  fill(MAX_STORED - file.length);
+  expect((await call('/api/files', upload(file))).status).toBe(201); // exactly full
+  const full = await call('/api/files', upload(file));
+  expect(full.status).toBe(503);
+  expect(await full.json()).toEqual({ error: 'uploads are full right now; download the 3MF instead' });
+  fill(0, true);
+  expect((await call('/api/files', upload(file))).status).toBe(503); // too many files to add up
+  expect(calls.put).toBe(1);
+});
+
+test('the worker keeps nothing whose body is not the length it said', async () => {
+  const { stored, call } = site(), file = await made();
+  expect((await call('/api/files', upload(file, { 'Content-Length': String(file.length + 10) }))).status).toBe(400);
+  expect((await call('/api/files', upload(file, { 'Content-Length': String(file.length - 10) }))).status).toBe(400);
+  expect([...stored.values()].filter((o) => o.size)).toEqual([]);
+});
+
+test('the page says what an upload keeps, and for how long', () => {
+  expect(minutes(15)).toBe('15 minutes');
+  expect(minutes(60)).toBe('1 hour');
+  expect(minutes(120)).toBe('2 hours');
+  expect(notice('orca')).toBe('Open in OrcaSlicer uploads the mesh as a 3MF. The link works for 1 hour and the file is deleted after about a day. Nothing else leaves your device.');
 });
 
 test('file names are kept safe', () => {

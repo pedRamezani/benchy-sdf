@@ -70,17 +70,38 @@ test('Open in OrcaSlicer uploads a 3MF and links the slicer to it', async ({ pag
   await page.getByRole('combobox', { name: 'Start from' }).click();
   await page.getByRole('option', { name: 'Box', exact: true }).click();
   await aim(page, 'OrcaSlicer');
-  await expect(page.getByText(/uploads the mesh as a 3MF, kept for 15 minutes/)).toBeVisible();
+  await expect(page.getByText('The link works for 1 hour and the file is deleted after about a day.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Open in OrcaSlicer' }).click();
   const open = page.getByRole('link', { name: 'Open in OrcaSlicer' });
   await expect(open).toHaveAttribute('href', `orcaslicer://open?file=${encodeURIComponent(url)}`);
   expect(posted?.name).toBe('box');
   expect(posted?.body?.subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04', 'binary'));
-  await expect(page.getByText(/^20.0 × 20.0 × 20.0 mm, 8.00 cm³.*Uploaded for 15 minutes/)).toBeVisible();
+  await expect(page.getByText(/^20.0 × 20.0 × 20.0 mm, 8.00 cm³.*Uploaded: the link works for 1 hour/)).toBeVisible();
   // If the slicer does not open, the same file is a download away.
   const wait = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download 3MF instead' }).click();
   expect((await wait).suggestedFilename()).toBe('box.3mf');
+});
+
+test('a refused upload offers the 3MF that was made, without meshing again', async ({ page }) => {
+  await page.route('/api/files?*', (route) => route.fulfill({ status: 503, json: { error: 'uploads are full right now; download the 3MF instead' } }));
+  await page.getByRole('combobox', { name: 'Detail' }).click();
+  await page.getByRole('option', { name: '0.3 mm' }).click();
+  await aim(page, 'OrcaSlicer');
+  await page.getByRole('button', { name: 'Open in OrcaSlicer' }).click();
+  await expect(page.getByText(/It could not be uploaded \(uploads are full right now; download the 3MF instead\): download the 3MF and open it in OrcaSlicer\.$/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open in OrcaSlicer' })).toHaveCount(0);
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download 3MF instead' }).click();
+  expect((await wait).suggestedFilename()).toBe('benchy.3mf');
+});
+
+test('a slicer remembered from the last visit says it uploads before anything is pressed', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('benchysdf.target', 'orca'));
+  await page.reload();
+  await page.waitForFunction(() => window.benchy);
+  await expect(page.getByRole('button', { name: 'Open in OrcaSlicer' })).toBeVisible();
+  await expect(page.getByText(/^Open in OrcaSlicer uploads the mesh as a 3MF\. The link works for 1 hour/)).toBeVisible();
 });
 
 test('downloads a printable STL', async ({ page }) => {

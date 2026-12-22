@@ -1,44 +1,54 @@
 /**
  * The Cloudflare Worker in front of the app. Pages and assets come straight from dist/ (wrangler.jsonc sends only
- * /api/* and /f/* here). It keeps a 3MF in R2 for a quarter of an hour so a slicer can fetch it:
+ * /api/* and /f/* here). It keeps a 3MF in R2 so a slicer can fetch it:
  *
  *   POST /api/files?name=boat  with the 3MF as body  →  { "url": "https://benchysdf.fyi/f/<key>/boat.3mf" }
  *   GET  /f/<key>/boat.3mf                            →  the file, for KEEP_MINUTES after the upload
  *
- * The key is 128 random bits, so a file can be fetched only by whoever has its link. An R2 lifecycle rule deletes
- * files a day old (a day is the shortest it allows); this worker refuses them sooner. Cura names the file from
- * Content-Disposition and Creality Print from the end of the path, so both carry the name.
+ * The key is 128 random bits, so a file can be fetched only by whoever has its link. The link stops working after
+ * KEEP_MINUTES; the bucket's lifecycle rule deletes the file after about a day (a day is the shortest it allows).
+ * Cura names the file from Content-Disposition and Creality Print from the end of the path, so both carry the name.
  *
- * Errors are JSON `{ "error": "..." }` with a status the page shows as it is: 405 wrong method, 413 too big,
- * 415 not a 3MF, 429 too many uploads, 404 unknown or expired link.
+ * An upload is taken only from this site's own page, only as a 3MF that starts the way the page writes one, and never
+ * held in memory: it streams to R2. Every check runs before any R2 operation, so a refused request costs none.
+ *
+ * Errors are JSON `{ "error": "..." }` with a status the page shows as it is: 400 body shorter or longer than it
+ * said, 403 not from this site, 404 unknown or expired link, 405 wrong method, 411 no length, 413 too big, 415 not a
+ * 3MF, 429 too many uploads, 503 the bucket is full.
  */
 
-import { KEEP_MINUTES } from '../src/lib/slicers';
+import { KEEP_MINUTES, MAX_BYTES } from '../src/lib/slicers';
+
+export { MAX_BYTES };
 
 /**
  * The bindings wrangler.jsonc gives the worker, typed only as far as this file uses them (`npx wrangler types` writes
  * the full Workers types). Keeping them small lets the tests run the worker in Node against a bucket in a `Map`.
- * Previews get their own `FILES` bucket and `UPLOADS` namespace from the `previews` block.
+ * Previews get their own `FILES` bucket and `UPLOADS` namespace from the `previews` block. Both buckets are in the
+ * EU jurisdiction.
  */
 export interface Env {
   /** R2 bucket holding the uploaded 3MFs, keyed by the random key alone. */
   FILES: {
-    put(key: string, body: ArrayBuffer, options: { httpMetadata: { contentType: string; contentDisposition: string } }): Promise<unknown>;
+    put(key: string, body: ReadableStream<Uint8Array>, options: { httpMetadata: { contentType: string; contentDisposition: string } }): Promise<unknown>;
     get(key: string): Promise<{ body: ReadableStream; size: number; uploaded: Date; writeHttpMetadata(headers: Headers): void } | null>;
     delete(key: string): Promise<void>;
+    list(): Promise<{ objects: { size: number }[]; truncated: boolean }>;
   };
-  /** Rate limit of 10 uploads a minute, counted per client address. */
+  /** Rate limit of 10 uploads a minute, counted per client (see `client()`). */
   UPLOADS: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** The static app in dist/, for any request this worker does not answer itself. */
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
-/** The largest upload kept, in bytes. The boat at the finest detail is under 2 MB as a 3MF. */
-export const MAX_BYTES = 64 * 1024 * 1024;
 /** How long after its upload a file can be fetched, in ms. */
 export const KEEP_MS = KEEP_MINUTES * 60 * 1000;
+/** The most the bucket holds at once, in bytes. Files leave it after about a day, so this caps a day of uploads. */
+export const MAX_STORED = 1024 ** 3;
 /** A key as `random()` makes it: 32 lowercase hex digits. Anything else under /f/ goes to the assets. */
 const KEY = /^[0-9a-f]{32}$/;
+/** The first entry of every 3MF the page writes (threemf.ts), and how many bytes reach the end of its name. */
+const FIRST = '[Content_Types].xml', HEAD = 30 + FIRST.length;
 
 export default {
   /**
@@ -58,31 +68,45 @@ export default {
 };
 
 /**
- * Keeps an uploaded 3MF under a new random key. Checks run cheapest first: the rate limit, the declared size, then
- * the body itself, which must be a zip no larger than `MAX_BYTES`.
+ * Keeps an uploaded 3MF under a new random key. The checks run cheapest first and all before R2 is touched: where
+ * the request comes from, its type, its declared length, the rate limit, then the first bytes of the body, and last
+ * how full the bucket is. The body is never held whole: only its first `HEAD` bytes are read here, and the rest
+ * streams to R2.
  *
- * @param request - The POST, with the 3MF as its body.
+ * @param request - The POST from the page, with the 3MF as its body and its length in `Content-Length`.
  * @param url - Its URL: `?name=` names the file, and its origin starts the link, so a preview links to itself.
  * @param env - The bindings.
- * @returns 201 with `{ url }`, the link a slicer can fetch; or 429, 413 or 415 with `{ error }`.
+ * @returns 201 with `{ url }`, the link a slicer can fetch; or 400, 403, 411, 413, 415, 429 or 503 with `{ error }`.
  */
 async function put(request: Request, url: URL, env: Env): Promise<Response> {
-  const who = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-  if (!(await env.UPLOADS.limit({ key: who })).success) return answer({ error: 'too many uploads, try again in a minute' }, 429, { 'Retry-After': '60' });
-  if (Number(request.headers.get('Content-Length') ?? 0) > MAX_BYTES) return tooBig();
-  const body = await request.arrayBuffer();
-  if (body.byteLength > MAX_BYTES) return tooBig();
-  // A 3MF is a zip, which starts with "PK\3\4". Nothing else is kept.
-  const head = new Uint8Array(body, 0, Math.min(4, body.byteLength));
-  if (head.length < 4 || head[0] !== 0x50 || head[1] !== 0x4b || head[2] !== 3 || head[3] !== 4) return answer({ error: 'only 3MF files are kept' }, 415);
+  if (!sameSite(request, url)) return answer({ error: 'uploads are taken only from this site' }, 403);
+  if (!request.headers.get('Content-Type')?.startsWith('model/3mf')) return answer({ error: 'only 3MF files are kept' }, 415);
+  const declared = request.headers.get('Content-Length') ?? '';
+  if (!/^\d+$/.test(declared)) return answer({ error: 'the upload must say its length' }, 411);
+  const length = Number(declared);
+  if (length > MAX_BYTES) return tooBig();
+  if (!(await env.UPLOADS.limit({ key: client(request.headers.get('CF-Connecting-IP') ?? 'unknown') })).success) return answer({ error: 'too many uploads, try again in a minute' }, 429, { 'Retry-After': '60' });
+  if (!request.body) return answer({ error: 'only 3MF files are kept' }, 415);
+  const { head, whole } = await peek(request.body, HEAD);
+  if (!madeHere(head)) { await whole.cancel(); return answer({ error: 'only 3MF files are kept' }, 415); }
+  const { objects, truncated } = await env.FILES.list();
+  if (truncated || objects.reduce((n, o) => n + o.size, 0) + length > MAX_STORED) {
+    await whole.cancel();
+    return answer({ error: 'uploads are full right now; download the 3MF instead' }, 503);
+  }
   const name = filename(url.searchParams.get('name')), key = random();
-  await env.FILES.put(key, body, { httpMetadata: { contentType: 'model/3mf', contentDisposition: `attachment; filename="${name}"` } });
+  try {
+    await env.FILES.put(key, whole.pipeThrough(sized(length)), { httpMetadata: { contentType: 'model/3mf', contentDisposition: `attachment; filename="${name}"` } });
+  } catch {
+    return answer({ error: 'the upload was not the length it said' }, 400);
+  }
   return answer({ url: `${url.origin}/f/${key}/${name}` }, 201);
 }
 
 /**
- * Serves a kept file while it is younger than `KEEP_MS`, and deletes it once it is older. The name at the end of the
- * path is not checked: the key alone finds the file, and the name is there for slicers that read it from the path.
+ * Serves a kept file while it is younger than `KEEP_MS`. Older files are refused but left for the lifecycle rule,
+ * which removes them after about a day. The name at the end of the path is not checked: the key alone finds the
+ * file, and the name is there for slicers that read it from the path.
  *
  * @param key - The random key from the link.
  * @param env - The bindings.
@@ -91,11 +115,95 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
  */
 async function get(key: string, env: Env, head: boolean): Promise<Response> {
   const file = await env.FILES.get(key);
-  if (!file) return gone();
-  if (Date.now() - file.uploaded.getTime() > KEEP_MS) { await env.FILES.delete(key); return gone(); }
+  if (!file || Date.now() - file.uploaded.getTime() > KEEP_MS) return gone();
   const headers = new Headers({ 'Cache-Control': 'private, no-store', 'Content-Length': String(file.size), 'X-Content-Type-Options': 'nosniff' });
   file.writeHttpMetadata(headers);
   return new Response(head ? null : file.body, { headers });
+}
+
+/**
+ * Whether a request comes from this site's own page. Browsers send `Sec-Fetch-Site`; without it, `Origin` must be
+ * this site's. A request with neither, such as from a script outside a browser, is refused.
+ *
+ * @param request - The upload.
+ * @param url - Its URL, whose origin is this site's.
+ * @returns True for a same-origin request.
+ */
+function sameSite(request: Request, url: URL): boolean {
+  const site = request.headers.get('Sec-Fetch-Site');
+  return site === null ? request.headers.get('Origin') === url.origin : site === 'same-origin';
+}
+
+/**
+ * The rate limit's key for an address. An IPv6 host usually holds a whole /64, so those count as one client.
+ *
+ * @param ip - The client's address, as `CF-Connecting-IP` gives it.
+ * @returns An IPv4 address as it is, or the /64 prefix of an IPv6 address, such as "2001:db8:0:0::/64".
+ */
+export function client(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  const [left, right = []] = ip.toLowerCase().split('::').map((s) => (s ? s.split(':') : []));
+  // "::" stands for as many zero groups as make eight.
+  const groups = ip.includes('::') ? [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+/**
+ * Reads the start of a stream without losing it.
+ *
+ * @param body - The stream.
+ * @param n - How many bytes to look at.
+ * @returns The first `n` bytes (fewer if the stream is shorter), and a stream of all of it that reads the rest only
+ *   as it is pulled, so memory holds no more than a chunk or two.
+ */
+async function peek(body: ReadableStream<Uint8Array>, n: number): Promise<{ head: Uint8Array; whole: ReadableStream<Uint8Array> }> {
+  const reader = body.getReader(), chunks: Uint8Array[] = [];
+  let have = 0;
+  while (have < n) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    have += value.length;
+  }
+  const head = new Uint8Array(Math.min(have, n));
+  for (let at = 0, i = 0; at < head.length; i++) { const part = chunks[i].subarray(0, head.length - at); head.set(part, at); at += part.length; }
+  const whole = new ReadableStream<Uint8Array>({
+    start: (c) => { for (const chunk of chunks) c.enqueue(chunk); },
+    pull: async (c) => { const { done, value } = await reader.read(); if (done) c.close(); else c.enqueue(value); },
+    cancel: (reason) => reader.cancel(reason)
+  });
+  return { head, whole };
+}
+
+/**
+ * Whether bytes start the way threemf.ts starts every file: a zip whose first entry is `[Content_Types].xml`. Only
+ * the first local header is read, without unzipping. A crafted file can still pass; an arbitrary zip cannot.
+ *
+ * @param head - The first `HEAD` bytes of the upload.
+ * @returns True when the signature, the name's length and the name all match.
+ */
+function madeHere(head: Uint8Array): boolean {
+  if (head.length < HEAD) return false;
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  return view.getUint32(0, true) === 0x04034b50 && view.getUint16(26, true) === FIRST.length && new TextDecoder().decode(head.subarray(30, HEAD)) === FIRST;
+}
+
+/**
+ * A pass-through that fails unless exactly `length` bytes go through it. R2 takes a stream only when its length is
+ * known, which Workers' `FixedLengthStream` gives it; Node, where the tests run, has none, so there the same check is
+ * made by hand.
+ *
+ * @param length - The length the upload declared.
+ * @returns The stream to pipe the body through.
+ */
+function sized(length: number): TransformStream<Uint8Array, Uint8Array> {
+  const Fixed = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
+  if (Fixed) return new Fixed(length);
+  let seen = 0;
+  return new TransformStream({
+    transform: (chunk, c) => { seen += chunk.length; if (seen > length) throw new Error('longer than declared'); c.enqueue(chunk); },
+    flush: () => { if (seen !== length) throw new Error('shorter than declared'); }
+  });
 }
 
 /**

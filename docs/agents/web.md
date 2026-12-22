@@ -35,14 +35,16 @@ Svelte 5 with runes and Vite, no SvelteKit.
 
 ## Worker and R2
 
-`worker/index.ts` is the Cloudflare Worker in front of the app. `wrangler.jsonc` sends only `/api/*` and `/f/*` to it; everything else is the static `dist/`. `POST /api/files` keeps a 3MF in the R2 bucket `benchy-sdf-files` under 128 random bits and answers its URL; `GET /f/<key>/<name>.3mf` serves it for 15 minutes (`KEEP_MINUTES` in `slicers.ts`, which the page also shows). It refuses what is not a zip, more than 64 MB (`MAX_BYTES`), and more than 10 uploads a minute from one address (the `UPLOADS` rate limit). `Env` types only what it uses, so the tests run it in Node against a bucket kept in a `Map`.
+`worker/index.ts` is the Cloudflare Worker in front of the app. `wrangler.jsonc` sends only `/api/*` and `/f/*` to it; everything else is the static `dist/`. `POST /api/files` keeps a 3MF in the R2 bucket `benchy-sdf-files` under 128 random bits and answers its URL; `GET /f/<key>/<name>.3mf` serves it for an hour (`KEEP_MINUTES` in `slicers.ts`, which the page also shows). Nothing in the worker deletes files: the bucket's lifecycle rule does, after about a day, and the page says so.
 
-Previews (other branches) inherit no bindings, so `wrangler.jsonc` repeats them under `previews`, with their own bucket `benchy-sdf-files-preview` and rate-limit namespace. A binding missing there makes the worker throw (Cloudflare error 1101). Both buckets and their cleanup are made once, by hand:
+An upload must come from the page itself (`Sec-Fetch-Site`, or `Origin`), say `Content-Type: model/3mf` and its `Content-Length`, be at most 64 MB (`MAX_BYTES`, shared with the page, which offers a larger mesh as a download), and start like the files `threemf.ts` writes (first entry `[Content_Types].xml`). The rate limit allows 10 uploads a minute per address, counting an IPv6 /64 as one, and the bucket holds at most 1 GB (`MAX_STORED`, 503 past it). All of that is checked before any R2 operation. The body is never held in memory: the worker reads its first bytes and streams the rest to R2 through `FixedLengthStream`, so it stays within a worker's 128 MB whatever the size. `Env` types only what it uses, so the tests run it in Node against a bucket kept in a `Map`.
+
+Both buckets are in the EU **jurisdiction**, not only located there by a hint: `wrangler.jsonc` says `"jurisdiction": "eu"` for each, and the worker cannot find them without it. Previews (other branches) inherit no bindings, so `wrangler.jsonc` repeats them under `previews`, with their own bucket `benchy-sdf-files-preview` and rate-limit namespace. A binding missing there makes the worker throw (Cloudflare error 1101). Both buckets and their cleanup are made once, by hand, and any new bucket must be made the same way:
 
 ```sh
 for b in benchy-sdf-files benchy-sdf-files-preview; do
-  npx wrangler r2 bucket create $b
-  npx wrangler r2 bucket lifecycle add $b expire-day --expire-days 1   # a day is the shortest R2 allows
+  npx wrangler r2 bucket create $b --jurisdiction eu
+  npx wrangler r2 bucket lifecycle add $b expire-day --expire-days 1 --jurisdiction eu   # a day is the shortest R2 allows
 done
 ```
 

@@ -16,7 +16,7 @@
   import { type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
-  import { isSlicer, KEEP_MINUTES, link, SLICERS, type Target, targets, upload, uploads } from './lib/slicers';
+  import { isSlicer, KEEP_MINUTES, LASTING, link, MAX_BYTES, notice, SLICERS, type Target, targets, upload, uploads } from './lib/slicers';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
   import { HEAD, Sheet } from './lib/sheet.svelte';
 
@@ -43,7 +43,10 @@
   // What the export button makes, remembered between visits. Slicers need an upload, which only the site can take.
   const canUpload = uploads(location);
   const choices = targets(canUpload);
-  let target = $state<Target>(choices.find((c) => c.value === localStorage.getItem('benchysdf.target'))?.value ?? '3mf');
+  const remembered = choices.find((c) => c.value === localStorage.getItem('benchysdf.target'))?.value ?? '3mf';
+  let target = $state<Target>(remembered);
+  // A remembered slicer uploads as soon as the button is pressed, so it says so from the start, as when it is chosen.
+  if (isSlicer(remembered)) note = notice(remembered);
   // The last file sent to a slicer: the note links to it, and offers it as a download if the slicer did not open.
   let sent = $state.raw<{ href: string; file: Blob; name: string; slicer: string }>();
   let uploading = $state(false);
@@ -52,7 +55,7 @@
   function aim(t: Target) {
     target = t; sent = undefined;
     localStorage.setItem('benchysdf.target', t);
-    note = isSlicer(t) ? `Open in ${SLICERS[t].name} uploads the mesh as a 3MF, kept for ${KEEP_MINUTES} minutes for the slicer to fetch. Nothing else leaves your device.` : '';
+    note = isSlicer(t) ? notice(t) : '';
   }
 
   let stage = 'loading the distance field';
@@ -192,14 +195,22 @@
       if (!stats.triangles) throw new Error('nothing is left of the shape');
       const blob = new Blob([file], { type: `model/${format}` });
       if (isSlicer(to)) {
-        uploading = true;
         // A link the person follows, not a jump made for them: meshing can outlast the click that allows a page to open
-        // an app, and a browser without the slicer would leave the page for an error.
-        const href = link(to, await upload(blob, name, signal)), done = { href, file: blob, name: `${name}.3mf`, slicer: SLICERS[to].name };
+        // an app, and a browser without the slicer would leave the page for an error. Whatever stops the upload, the
+        // 3MF is made already, so it is offered as a download instead of meshing again.
+        const slicer = SLICERS[to].name, done = { href: '', file: blob, name: `${name}.3mf`, slicer };
+        const why = blob.size > MAX_BYTES ? `This mesh is over ${MAX_BYTES / 1024 ** 2} MB, too large to send to ${slicer}` : await (async () => {
+          uploading = true;
+          try { done.href = link(to, await upload(blob, name, signal)); return ''; }
+          catch (e) { if (signal.aborted) throw e; return `It could not be uploaded (${e instanceof Error ? e.message : String(e)})`; }
+        })();
         sent = done;
-        note = `${summary(stats)}. Uploaded for ${KEEP_MINUTES} minutes.`;
-        // The link stops working on the site, so it goes from the page too; the download stays.
-        setTimeout(() => { if (sent === done) { sent = { ...done, href: '' }; note = `${summary(stats)}. The link to ${done.slicer} has expired; press the button again for a new one.`; } }, KEEP_MINUTES * 60_000);
+        if (why) note = `${summary(stats)}. ${why}: download the 3MF and open it in ${slicer}.`;
+        else {
+          note = `${summary(stats)}. Uploaded: the link works for ${LASTING}, and the file is deleted after about a day.`;
+          // The link stops working on the site, so it goes from the page too; the download stays.
+          setTimeout(() => { if (sent === done) { sent = { ...done, href: '' }; note = `${summary(stats)}. The link to ${done.slicer} has expired; press the button again for a new one.`; } }, KEEP_MINUTES * 60_000);
+        }
       } else {
         await save(`${name}.${format}`, blob);
         note = summary(stats);
