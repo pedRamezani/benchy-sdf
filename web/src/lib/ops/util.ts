@@ -3,8 +3,8 @@ import { type Box, type ChoiceParam, type NumberParam, type OpDef, type Param, t
 
 export const num = <K extends string>(key: K, label: string, min: number, max: number, step: number, value: number, unit = ' mm'): NumberParam<K> =>
   ({ key, label, min, max, step, value, unit });
-export const pick = <K extends string, O extends string>(key: K, label: string, options: readonly O[], value: O = options[0]): ChoiceParam<K, O> =>
-  ({ key, label, options, value });
+export const pick = <K extends string, O extends string>(key: K, label: string, options: readonly O[], value: O = options[0], names?: Partial<Record<O, string>>): ChoiceParam<K, O> =>
+  ({ key, label, options, value, ...(names && { names }) });
 /** An operation whose functions get its values typed by its controls. */
 export const op = <const P extends readonly Param[]>(d: OpDef<ValuesOf<P>> & { params: P }) => d;
 /** A shape whose functions get its values typed by its controls. */

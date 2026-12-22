@@ -48,6 +48,8 @@ void along(int row, float t, out vec3 X, out vec3 T, out vec3 U) {
 
 // While a ray is still away from the surface a rougher distance will do.
 bool rushed = false;
+// A shape whose own bounds cut its surface keeps here how far p is from such a cut face, for the view to paint as a section.
+float cut = 1e9;
 float plain(sampler3D grid, vec3 x) { return texture(grid, (x + .5) / vec3(textureSize(grid, 0))).r; }
 #ifdef SMOOTH
 // A grid of distances as a cubic spline, in eight reads. Straight lines between its points would show as stairs wherever

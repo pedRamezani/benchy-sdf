@@ -1,0 +1,132 @@
+{
+  "goursat": {
+    "name": "Goursat",
+    "expr": "x**4 + y**4 + z**4 - 5 * (x**2 + y**2 + z**2)",
+    "base": 9.8,
+    "k": 2,
+    "clamp": 0.1,
+    "slope": 1.9,
+    "unit": 1,
+    "extent": 3.2
+  },
+  "cassini": {
+    "name": "Cassini oval",
+    "expr": "((x - 1)**2 + y**2 + z**2) * ((x + 1)**2 + y**2 + z**2)",
+    "base": -1.8,
+    "k": 1.4,
+    "clamp": 0.08,
+    "slope": 2.0,
+    "unit": 1.5,
+    "extent": 2.2
+  },
+  "orthocircles": {
+    "name": "Orthocircles",
+    "expr": "((x**2 + y**2 - 1)**2 + z**2) * ((y**2 + z**2 - 1)**2 + x**2) * ((z**2 + x**2 - 1)**2 + y**2) - 0.005625 * (1 + 3 * (x**2 + y**2 + z**2))",
+    "base": -0.02,
+    "k": 0.03,
+    "clamp": 0.03,
+    "slope": 2.2,
+    "unit": 2.5,
+    "extent": 1.5
+  },
+  "decocube": {
+    "name": "Decocube",
+    "expr": "((x**2 + y**2 - 0.64)**2 + (z**2 - 1)**2) * ((y**2 + z**2 - 0.64)**2 + (x**2 - 1)**2) * ((z**2 + x**2 - 0.64)**2 + (y**2 - 1)**2)",
+    "base": -0.21,
+    "k": 0.19,
+    "clamp": 0.03,
+    "slope": 2.3,
+    "unit": 2.5,
+    "extent": 1.6
+  },
+  "gyroid": {
+    "name": "Gyroid",
+    "expr": "sin(x) * cos(y) + sin(y) * cos(z) + sin(z) * cos(x)",
+    "base": 0,
+    "k": 1,
+    "clamp": 0.3,
+    "slope": 1.8,
+    "unit": 1,
+    "extent": 7
+  },
+  "schwarz p": {
+    "name": "Schwarz P",
+    "expr": "cos(x) + cos(y) + cos(z)",
+    "base": 0,
+    "k": 0.8,
+    "clamp": 0.3,
+    "slope": 2,
+    "unit": 1,
+    "extent": 7
+  },
+  "diamond": {
+    "name": "Diamond",
+    "expr": "sin(x) * sin(y) * sin(z) + sin(x) * cos(y) * cos(z) + cos(x) * sin(y) * cos(z) + cos(x) * cos(y) * sin(z)",
+    "base": 0,
+    "k": 0.6,
+    "clamp": 0.3,
+    "slope": 1.9,
+    "unit": 1,
+    "extent": 7
+  },
+  "neovius": {
+    "name": "Neovius",
+    "expr": "3 * (cos(x) + cos(y) + cos(z)) + 4 * cos(x) * cos(y) * cos(z)",
+    "base": 0,
+    "k": 1.5,
+    "clamp": 0.15,
+    "slope": 2.4,
+    "unit": 1,
+    "extent": 7
+  },
+  "i-wp": {
+    "name": "I-WP",
+    "expr": "2 * (cos(x) * cos(y) + cos(y) * cos(z) + cos(z) * cos(x)) - (cos(2 * x) + cos(2 * y) + cos(2 * z))",
+    "base": 0,
+    "k": 2,
+    "clamp": 0.3,
+    "slope": 2.1,
+    "unit": 1,
+    "extent": 7
+  },
+  "lidinoid": {
+    "name": "Lidinoid",
+    "expr": "0.5 * (sin(2 * x) * cos(y) * sin(z) + sin(2 * y) * cos(z) * sin(x) + sin(2 * z) * cos(x) * sin(y)) - 0.5 * (cos(2 * x) * cos(2 * y) + cos(2 * y) * cos(2 * z) + cos(2 * z) * cos(2 * x))",
+    "base": 0.15,
+    "k": 0.1,
+    "clamp": 0.15,
+    "slope": 2.7,
+    "unit": 1,
+    "extent": 7
+  },
+  "fischer-koch s": {
+    "name": "Fischer\u2013Koch S",
+    "expr": "cos(2 * x) * sin(y) * cos(z) + cos(x) * cos(2 * y) * sin(z) + sin(x) * cos(y) * cos(2 * z)",
+    "base": 0,
+    "k": 0.6,
+    "clamp": 0.15,
+    "slope": 2.2,
+    "unit": 1,
+    "extent": 7
+  },
+  "frd": {
+    "name": "F-RD",
+    "expr": "4 * cos(x) * cos(y) * cos(z) - (cos(2 * x) * cos(2 * y) + cos(2 * y) * cos(2 * z) + cos(2 * z) * cos(2 * x))",
+    "base": 0,
+    "k": 0.6,
+    "clamp": 0.15,
+    "slope": 1.9,
+    "unit": 1,
+    "extent": 7
+  },
+  "split p": {
+    "name": "Split P",
+    "expr": "1.1 * (sin(2 * x) * sin(z) * cos(y) + sin(2 * y) * sin(x) * cos(z) + sin(2 * z) * sin(y) * cos(x)) - 0.2 * (cos(2 * x) * cos(2 * y) + cos(2 * y) * cos(2 * z) + cos(2 * z) * cos(2 * x)) - 0.4 * (cos(2 * x) + cos(2 * y) + cos(2 * z))",
+    "base": 0,
+    "k": 0.6,
+    "clamp": 0.15,
+    "slope": 1.8,
+    "unit": 1,
+    "extent": 7
+  }
+}

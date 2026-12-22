@@ -20,7 +20,8 @@ cases = json.loads(PATH.read_text())
 rng = np.random.default_rng(0)
 for case in cases:
     boat = benchysdf.benchy(**VARIANTS[case.get("model", "original")])
-    names = {**vars(benchysdf), "benchy": lambda boat=boat: boat}
+    names = {**vars(benchysdf), "np": np, "benchy": lambda boat=boat: boat}
+    exec("\n".join(case.get("define", [])), names)
     shape = eval(
         "\n".join(["(", case.get("start", "benchy()"), *case["code"], ")"]), names
     )  # our own file, not user input
