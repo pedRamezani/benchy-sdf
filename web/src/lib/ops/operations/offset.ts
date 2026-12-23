@@ -1,6 +1,6 @@
 /** Operations that grow, shrink or hollow the shape. */
 import { type OpDef } from '../types';
-import { grow, num, op } from '../util';
+import { grow, num, op, pick } from '../util';
 
 export const OFFSET = {
   inflate: op({
@@ -40,10 +40,26 @@ export const OFFSET = {
   }),
   ripple: op({
     label: 'Ripple', group: 'Offset', hint: 'Cover the surface in bumps',
-    params: [num('amplitude', 'Height', 0, 2, 0.05, 0.5), num('wavelength', 'Spacing', 2, 20, 0.1, 6)],
-    python: (v) => `.ripple(${v.amplitude}, ${v.wavelength})`,
-    uniforms: (v) => [v.amplitude, (2 * Math.PI) / v.wavelength],
-    glsl: (f, u) => `vec3 s = sin(${u(1)} * p); return (${f}(p) - ${u(0)} * s.x * s.y * s.z) / (1. + ${u(0)} * ${u(1)});`,
+    params: [
+      pick('pattern', 'Pattern', ['bumps', 'knit'] as const, 'bumps', { bumps: 'Bumps', knit: 'Knitted stitches' }),
+      num('amplitude', 'Height', 0, 2, 0.05, 0.5), num('wavelength', 'Spacing', 1, 20, 0.1, 6)
+    ],
+    python: (v) => `.ripple(${v.amplitude}, ${v.wavelength}${v.pattern === 'bumps' ? '' : `, pattern="${v.pattern}"`})`,
+    uniforms: (v) => {
+      const knit = v.pattern === 'knit';
+      return [v.amplitude, (2 * Math.PI) / v.wavelength, knit ? 1 : 0, v.wavelength, v.amplitude * (knit ? (20 + 4 * Math.sqrt(3)) / v.wavelength : (2 * Math.PI) / v.wavelength)];
+    },
+    // Knit: the stitches drawn in each axis plane, weighted by how squarely the surface faces it, from a gradient
+    // over half a stitch kept inside the unit ball (as ripple() in Python). Both stay within the height of the surface.
+    glsl: (f, u) => `float a = ${u(0)}, w = ${u(3)}, d = ${f}(p), h;
+      if (${u(2)} == 0.) { vec3 s = sin(${u(1)} * p); h = a * s.x * s.y * s.z; }
+      else {
+        float e = w / 2.; vec2 m = vec2(1, -1);
+        vec3 g = (m.xyy * ${f}(p + e * m.xyy) + m.yyx * ${f}(p + e * m.yyx) + m.yxy * ${f}(p + e * m.yxy) + m.xxx * ${f}(p + e * m.xxx)) / (4. * e);
+        vec3 n = g / max(length(g), 1.); n *= n;
+        h = a * (n.x * stitch(p.yz, w) + n.y * stitch(p.xz, w) + n.z * stitch(p.yx, w));
+      }
+      return clamp((d - h) / (1. + ${u(4)}), d - a, d + a);`,
     box: (b, v) => grow(b, v.amplitude), needsDistance: true, distorts: true
   })
 } satisfies Record<string, OpDef>;

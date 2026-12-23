@@ -20,6 +20,12 @@ float shear(float h) { return 2. / (h + sqrt(h * h + 4.)); }
 uint mix32(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 uint cellKey(ivec3 c, uint seed) { uint h = mix32(seed); h = mix32(uint(c.z) + h); h = mix32(uint(c.y) + h); return mix32(uint(c.x) + h); }
 float rand(uint key, uint n) { return float(mix32(key + n)) / 2147483648. - 1.; }
+// Height from -1 to 1 of knitted stitches w wide and .8 w tall: a V of two rounded legs per cell, as stitch() in offsets.py.
+float stitch(vec2 q, float w) {
+  vec2 o = vec2(abs(q.x - w * floor(q.x / w + .5)), q.y - .8 * w * floor(q.y / (.8 * w))) - vec2(.06, .2) * w, e = vec2(.22, .4) * w;
+  float d = length(o - e * clamp(dot(o, e) / dot(e, e), 0., 1.)) / (.2 * w);
+  return 2. * max(0., 1. - d * d) - 1.;
+}
 vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 
 // How far a soft seam of width k moves the surface, see blend() in src/benchysdf/_util.py.

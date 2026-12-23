@@ -39,6 +39,7 @@ FIELDS = {
     "hollow": lambda s: s.hollow(1),
     "lattice": lambda s: s.lattice(8, 1, 1),
     "ripple": lambda s: s.ripple(0.5, 6),
+    "knit": lambda s: s.ripple(0.4, 3, "knit"),
     "union": lambda s: s.union(sphere(9, (20, 0, 20)), smooth=4),
     "intersect": lambda s: s.intersect(sphere(20, (0, 0, 20)), smooth=4),
     "subtract": lambda s: s.subtract(sphere(12, (0, 0, 20)), smooth=4),

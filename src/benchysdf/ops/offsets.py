@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -64,15 +64,31 @@ class Offsets:
         `slope` is the steepest |gradient| of fn and `amplitude` its largest absolute value;
         both are needed to keep the result a safe distance bound.
         """
-        src = sdf.measured(self)
-        return sdf.Field(
-            lambda p: (src(p) - fn(p)) / (1 + slope), self.bounds + [[-amplitude], [amplitude]], shrunk=True
-        )
+        return pushed(self, sdf.measured(self), fn, slope, amplitude)
 
-    def ripple(self: SDF, amplitude: float = 0.5, wavelength: float = 6.0) -> sdf.Field:
-        """Cover the surface in bumps."""
-        k = 2 * np.pi / wavelength
-        return self.displace(lambda p: amplitude * np.prod(np.sin(k * p), axis=1), abs(amplitude) * k, abs(amplitude))
+    def ripple(
+        self: SDF, amplitude: float = 0.5, wavelength: float = 6.0, pattern: Literal["bumps", "knit"] = "bumps"
+    ) -> sdf.Field:
+        """Cover the surface in bumps, or in rows of knitted stitches `wavelength` mm wide."""
+        a, w = abs(amplitude), wavelength
+        if pattern == "bumps":
+            k = 2 * np.pi / w
+            return self.displace(lambda p: amplitude * np.prod(np.sin(k * p), axis=1), a * k, a)
+        src = sdf.measured(self)
+        e = w / 2
+        tetra = np.array([[1, -1, -1], [-1, -1, 1], [-1, 1, -1], [1, 1, 1]], float)
+
+        def fn(p: np.ndarray) -> np.ndarray:
+            # Which way the surface faces, from a gradient taken over half a stitch and kept inside the unit ball.
+            # Each axis plane draws the stitches in its own coordinates, weighted by how squarely it faces them.
+            g = sum(k * src(p + e * k)[:, None] for k in tetra) / (4 * e)
+            n = g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1)
+            n *= n
+            x, y, z = p.T
+            return amplitude * (n[:, 0] * stitch(y, z, w) + n[:, 1] * stitch(x, z, w) + n[:, 2] * stitch(y, x, w))
+
+        # A stitch's slope is at most 20 / w; the weights change by at most 4 sqrt(3) / w per mm.
+        return pushed(self, src, fn, a * (20 + 4 * np.sqrt(3)) / w, a)
 
     def round_edges(self: SDF, r: float, voxel: float = 0.25) -> sdf.Field:
         """Round outside edges to radius r, to within about one voxel. Parts thinner than 2 r disappear."""
@@ -81,3 +97,26 @@ class Offsets:
     def fill_creases(self: SDF, r: float, voxel: float = 0.25) -> sdf.Field:
         """Fillet inside corners to radius r, to within about one voxel. Gaps narrower than 2 r close up."""
         return self.inflate(r).redistance(voxel).inflate(-r)
+
+
+def pushed(shape: SDF, src: SDF, fn: Fn, slope: float, amplitude: float) -> sdf.Field:
+    """`src` with its surface pushed out by fn, kept within `amplitude` of `src` where that bound is tighter."""
+
+    def f(p: np.ndarray) -> np.ndarray:
+        d = src(p)
+        return np.clip((d - fn(p)) / (1 + slope), d - amplitude, d + amplitude)
+
+    return sdf.Field(f, shape.bounds + [[-amplitude], [amplitude]], shrunk=True)
+
+
+def stitch(u: np.ndarray, v: np.ndarray, w: float) -> np.ndarray:
+    """Height from -1 to 1 of knitted stitches `w` wide and 0.8 `w` tall, as `stitch` in the app's GLSL.
+
+    Each stitch is a V of two legs, rounded bumps around a segment, that fall to -1 before the edges of the cell.
+    """
+    s = np.abs(u - w * np.floor(u / w + 0.5))
+    t = v - 0.8 * w * np.floor(v / (0.8 * w))
+    ox, oy, ex, ey = s - 0.06 * w, t - 0.2 * w, 0.22 * w, 0.4 * w
+    h = np.clip((ox * ex + oy * ey) / (ex * ex + ey * ey), 0, 1)
+    d = np.hypot(ox - ex * h, oy - ey * h) / (0.2 * w)
+    return 2 * np.maximum(0, 1 - d * d) - 1
