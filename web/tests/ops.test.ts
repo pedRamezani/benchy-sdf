@@ -324,3 +324,12 @@ test('a top-level const with a range gets a slider, which writes its number back
   expect(problem(turned + 'float map(vec3 p) { return length(p) - TWIST_RATE * float(SIDES); }')).toBeUndefined();
   expect(knobs(SHAPES.glsl.params[0].value as string).map((k) => k.name)).toEqual(['R', 'HOLES']);
 });
+
+test('a #define of a number with a range gets a slider too, an int unless its number has a point', () => {
+  const code = '#define N 6 // 3..12\n  # define TWIST 1. // 0..2\n#define K 2\n#define F(x) x // 0..1\n';
+  const found = knobs(code);
+  expect(found.map(({ name, int, value, step }) => ({ name, int, value, step }))).toEqual([{ name: 'N', int: true, value: 6, step: 1 }, { name: 'TWIST', int: false, value: 1, step: 0.01 }]);
+  const turned = turn(turn(code, found[1], 2), found[0], 4);
+  expect(turned.split('\n').slice(0, 2)).toEqual(['#define N 4 // 3..12', '  # define TWIST 2.0 // 0..2']);
+  expect(problem(turned.split('\n').slice(0, 2).join('\n') + '\nfloat map(vec3 p) { return length(p) - TWIST * float(N); }')).toBeUndefined();
+});

@@ -116,11 +116,12 @@ Values that grow faster than the distance would let the preview step through the
 
 In the app, choose **GLSL** and edit the code where the program prints it, between the quotes of `custom = glsl("""...""")`. It changes the shape only when applied (Apply, or Ctrl or Cmd with Enter). Code the checks refuse, or that the GPU's compiler does not accept, keeps the last shape and says what is wrong and where.
 
-A top-level `const` with a range in a comment after it gets a slider, which writes its number back into the code:
+A top-level `const`, or a `#define` of a number, with a range in a comment after it gets a slider, which writes its number back into the code. A `#define` slides in whole steps unless its number has a point:
 
 ```glsl
 const int SIDES = 6;     // 3..12
 const float TWIST = 0.5; // 0..2
+#define TEETH 12         // 6..40
 ```
 
 Python reads the comment as a comment, so the same code runs there unchanged.

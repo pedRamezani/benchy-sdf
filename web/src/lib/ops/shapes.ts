@@ -7,7 +7,7 @@ import { AXES, type Axis, entry, num, pick, shape, text, tidy } from './util';
 
 /** The code a GLSL shape starts with. */
 const OWN = `// map(p) is the distance from p to the surface in mm, negative inside.
-// A const with a range after it gets a slider.
+// A const or #define with a range after it gets a slider.
 const float R = 1.5; // 0..4
 const int HOLES = 3; // 1..5
 

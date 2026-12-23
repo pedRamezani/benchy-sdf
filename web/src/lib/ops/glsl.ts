@@ -337,21 +337,26 @@ export function highlight(code: string): Lit[] {
   return out;
 }
 
-/** A top-level `const` with a range after it, as in `const int SIDES = 6; // 3..12`, which the app shows as a slider. */
+/**
+ * A top-level `const`, or a `#define` of a number, with a range after it, as in `const int SIDES = 6; // 3..12` or
+ * `#define TWIST 0.5 // 0..2`, which the app shows as a slider. A `#define` is an int when its number has no point.
+ */
 export interface Knob { name: string; label: string; int: boolean; value: number; min: number; max: number; step: number; /** Where its value is in the code. */ at: number; length: number }
 
 const NUMBER = String.raw`-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
-const KNOB = new RegExp(String.raw`^(const[ \t]+(int|float)[ \t]+([A-Za-z_]\w*)[ \t]*=[ \t]*)(${NUMBER})[ \t]*;[ \t]*//[ \t]*(${NUMBER})[ \t]*\.\.[ \t]*(${NUMBER})[ \t]*$`, 'gm');
+const RANGE = String.raw`[ \t]*//[ \t]*(${NUMBER})[ \t]*\.\.[ \t]*(${NUMBER})[ \t]*$`;
+const KNOB = new RegExp(String.raw`^(?:(const[ \t]+(int|float)[ \t]+([A-Za-z_]\w*)[ \t]*=[ \t]*)(${NUMBER})[ \t]*;|([ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+)(${NUMBER}))${RANGE}`, 'gm');
 
 /** The sliders `code` asks for, in order. A range that does not hold its value, or an int with a fraction, asks for none. */
 export function knobs(code: string): Knob[] {
   const out: Knob[] = [];
   for (const m of code.matchAll(KNOB)) {
-    const int = m[2] === 'int', value = Number(m[4]), min = Number(m[5]), max = Number(m[6]);
+    const [lead, name, text] = m[1] ? [m[1], m[3], m[4]] : [m[5], m[6], m[7]];
+    const int = m[1] ? m[2] === 'int' : !/[.eE]/.test(text), value = Number(text), min = Number(m[8]), max = Number(m[9]);
     if (!(min < max) || value < min || value > max || (int && ![value, min, max].every(Number.isInteger))) continue;
     const step = int ? 1 : 10 ** Math.floor(Math.log10((max - min) / 100));
-    const label = m[3].toLowerCase().replace(/_+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
-    out.push({ name: m[3], label, int, value, min, max, step, at: m.index + m[1].length, length: m[4].length });
+    const label = name.toLowerCase().replace(/_+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
+    out.push({ name, label, int, value, min, max, step, at: m.index + lead.length, length: text.length });
   }
   return out;
 }

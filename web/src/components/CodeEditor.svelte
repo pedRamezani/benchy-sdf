@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { type Definition, quoted, type Values } from '../lib/ops';
   import { num } from '../lib/ops/util';
   import { highlight, knobs, type Lit, turn } from '../lib/ops/glsl';
@@ -65,6 +66,29 @@
   });
   const wrong = $derived(Number(/^line (\d+)/.exec(error ?? '')?.[1] ?? 0));
 
+  // Until it is opened the code reads as the rest of the program, grey and plain. Something pending keeps it open.
+  let editing = $state(false), area = $state<HTMLTextAreaElement>(), view = $state<HTMLPreElement>();
+  const quiet = $derived(!editing && draft === value && !error);
+  /** Opens the code for editing, with the caret where it was clicked, or at the start from the keyboard. */
+  async function edit(e: MouseEvent & { currentTarget: HTMLButtonElement }) {
+    let at = 0;
+    if (e.detail && view) {
+      e.currentTarget.style.pointerEvents = 'none'; // to find the letter under the button
+      const pos = document.caretPositionFromPoint(e.clientX, e.clientY);
+      e.currentTarget.style.pointerEvents = '';
+      if (pos && view.contains(pos.offsetNode)) {
+        const range = document.createRange();
+        range.setStart(view, 0);
+        range.setEnd(pos.offsetNode, pos.offset);
+        at = Math.min(draft.length, range.toString().length);
+      }
+    }
+    editing = true;
+    await tick();
+    area?.focus({ preventScroll: true }); // it opens where it was clicked, so nothing needs to move
+    area?.setSelectionRange(at, at);
+  }
+
   /** Ctrl or Cmd and Enter applies. Tab indents; after Escape it moves on, as everywhere else. */
   function keys(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); apply(); }
@@ -83,9 +107,10 @@
 
 <div class="def">
   <Code text={around[0]} />
-  <div class="editor">
-    <pre aria-hidden="true">{#each lines as line, i (i)}<span class:wrong={i + 1 === wrong}>{#each line as lit, j (j)}<span class={lit.kind}>{lit.text}</span>{/each}{i < lines.length - 1 ? '\n' : ' '}</span>{/each}</pre>
-    <textarea id="{uid}-code" name="{uid}-code" aria-label="GLSL of {def.name}" spellcheck="false" autocapitalize="off" autocomplete="off" bind:value={draft} onkeydown={keys} aria-describedby="{uid}-note {uid}-keys" aria-invalid={error !== undefined}></textarea>
+  <div class="editor" class:quiet>
+    <pre bind:this={view} aria-hidden="true">{#each lines as line, i (i)}<span class:wrong={i + 1 === wrong}>{#each line as lit, j (j)}<span class={lit.kind}>{lit.text}</span>{/each}{i < lines.length - 1 ? '\n' : ' '}</span>{/each}</pre>
+    {#if quiet}<button type="button" class="open" aria-label="Edit the GLSL of {def.name}" onclick={edit}></button>
+    {:else}<textarea bind:this={area} onblur={() => (editing = false)} id="{uid}-code" name="{uid}-code" aria-label="GLSL of {def.name}" spellcheck="false" autocapitalize="off" autocomplete="off" bind:value={draft} onkeydown={keys} aria-describedby="{uid}-note {uid}-keys" aria-invalid={error !== undefined}></textarea>{/if}
   </div>
   <Code text={around[1]} />
   <p id="{uid}-keys" class="visually-hidden">Control or Command and Enter applies the code. Tab indents; press Escape, then Tab, to move on.</p>
@@ -96,8 +121,9 @@
       {/each}
     </div>
   {/if}
-  <div class="row" hidden={!error && draft === value}>
-    {#if !error}<button type="button" class="btn" onclick={() => apply()} aria-keyshortcuts="Control+Enter Meta+Enter">Apply</button>{/if}
+  <div class="row" hidden={draft === value}>
+    <!-- After an error the code is usually changed again, so Apply comes back with the change. -->
+    {#if draft !== value}<button type="button" class="btn" onclick={() => apply()} aria-keyshortcuts="Control+Enter Meta+Enter">Apply</button>{/if}
     <p id="{uid}-note" class="note" class:error role={error ? 'alert' : undefined}>{error ?? 'Not applied yet. Ctrl+Enter applies it too.'}</p>
   </div>
 </div>
@@ -119,6 +145,10 @@
   .number { color: var(--color-code-value); }
   .bad { color: var(--color-error); text-decoration: underline wavy; text-underline-offset: 3px; }
   .wrong { background: color-mix(in oklch, var(--color-error) 18%, transparent); }
+  .open { grid-area: 1 / 1; padding: 0; border: 0; border-radius: var(--radius-card); background: none; cursor: text; }
+  .quiet pre { background: none; color: var(--color-muted); }
+  .quiet pre span { color: inherit; font-weight: inherit; font-style: inherit; }
+  .quiet:hover pre { background: var(--color-paper-3); }
   .sliders { display: grid; gap: var(--space-2xs); margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--color-ink-2); }
   .row { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-2xs); font-size: var(--text-sm); }
   .row[hidden] { display: none; }
