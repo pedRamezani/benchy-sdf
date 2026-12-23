@@ -2,8 +2,8 @@
  * Every operation, defined once: its controls, its Python, its GLSL and its effect on the bounding box.
  * tests/parity.e2e.ts checks that the GLSL and the Python really describe the same shape.
  */
-export type { Vec3, Box, NumberParam, ChoiceParam, Param, Values, Source, Pipe, Op } from './types';
-export { unitFor, isNumber, AXES, type Axis, cutAt, route, stations } from './util';
+export type { Vec3, Box, NumberParam, ChoiceParam, TextParam, Param, Values, Source, Pipe, Op } from './types';
+export { unitFor, isNumber, isChoice, isText, AXES, type Axis, cutAt, route, stations } from './util';
 export { params, resize } from './params';
 export { OPS, type OpId, type ValuesFor } from './operations';
 export { MODELS, modelWith, start } from './models';

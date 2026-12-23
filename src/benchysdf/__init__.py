@@ -9,7 +9,7 @@
 `load("part.stl")` gives the same for any other closed model, and `box`, `frame`, `sphere`, `sector`,
 `cylinder`, `capsule`, `cone`, `round_cone`, `prism`, `pyramid`, `tetrahedron`, `octahedron`, `dodecahedron`,
 `icosahedron`, `torus` and `link` are shapes to start from or to put inside `union`, `subtract` and `intersect`.
-`implicit` makes one from any equation f(x, y, z) = 0.
+`implicit` makes one from any equation f(x, y, z) = 0, and `glsl` from a GLSL distance function.
 
 There are two kinds of field, and `.exact` tells you which one you hold:
 
@@ -30,6 +30,7 @@ from benchysdf.shapes import (
     cylinder,
     dodecahedron,
     frame,
+    glsl,
     icosahedron,
     implicit,
     link,
@@ -58,6 +59,7 @@ __all__ = [
     "cylinder",
     "dodecahedron",
     "frame",
+    "glsl",
     "icosahedron",
     "implicit",
     "link",

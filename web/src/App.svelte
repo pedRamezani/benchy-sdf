@@ -13,6 +13,7 @@
   import { History } from './lib/history.svelte';
   import { open, type Opened } from './lib/open';
   import { type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
+  import { check } from './lib/own';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
@@ -234,7 +235,7 @@
       </div>
       <div class="scroll" inert={phone && sheet.stop === 0} onfocusin={focused}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}<Keys /></div>{/if}
-        <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
+        <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} check={renderer && ((code: string, size: number) => check(renderer!, code, size))} />
       </div>
     </section>
   </main>

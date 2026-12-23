@@ -12,13 +12,17 @@ export interface ChoiceParam<K extends string = string, O extends string = strin
   /** What each option is called on screen, where that is not the option itself. */
   names?: Readonly<Partial<Record<O, string>>>;
 }
-export type Param = NumberParam | ChoiceParam;
+/** Text such as code, edited in a box of its own. `check` says what is wrong with a value, or nothing. */
+export interface TextParam<K extends string = string> {
+  key: K; label: string; value: string; text: true; check: (v: string) => string | undefined;
+}
+export type Param = NumberParam | ChoiceParam | TextParam;
 export type Values = Record<string, number | string>;
 /** A function of the values that, like a method, also accepts values of a narrower type. */
 type Method<V, R> = { check(v: V): R }['check'];
 /** The values a list of controls gives, by key: a number, or one of the options. */
 export type ValuesOf<P extends readonly Param[]> = {
-  [Q in P[number] as Q['key']]: Q extends { options: readonly (infer O)[] } ? O : number;
+  [Q in P[number] as Q['key']]: Q extends { options: readonly (infer O)[] } ? O : Q extends { text: true } ? string : number;
 };
 /** Where a shape starts: the measured model ("model") or one of SHAPES. */
 export interface Source { id: string; values: Values }
@@ -63,7 +67,9 @@ export interface ShapeDef<V extends Values = Values> {
   python(v: V): string;
   uniforms(v: V): number[];
   /** Function body taking `vec3 p`, returning the exact distance (or a safe bound, see `distorts`). Numbers come from `u`; `v` only for choices. */
-  glsl(u: (i: number) => string, v: V): string;
+  glsl(u: (i: number) => string, v: V, prefix: string): string;
+  /** GLSL written above that function, once, with every name it defines starting with `prefix`. */
+  head?(v: V, prefix: string): string;
   box(v: V): Box;
   /** Values that cannot be drawn as they are, put right. */
   fit?(v: V): Values;

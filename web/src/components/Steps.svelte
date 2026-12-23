@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { Model, Op, Pipe, Source } from '../lib/ops';
+  import type { Checked } from '../lib/own';
   /** What all levels of nesting share. */
   export interface Desk {
     open: Op | Source | undefined; adding: Pipe | undefined; model: Model;
@@ -7,15 +8,18 @@
     /** What the sources defined above `shape = (` are called, by slot. */
     readonly names: Map<number, string>;
     remember: () => void; onopen: (f: File) => void; onclose: () => void;
+    /** Checks a shape's own GLSL on the GPU; missing while it starts. */
+    readonly check?: (code: string, size: number) => Checked;
   }
 </script>
 
 <script lang="ts">
   import { tick } from 'svelte';
-  import { closing, comma, count, create, GROUPS, head, isNumber, MAX_OPS, MODELS, modelWith, OPS, params, type Plan, shape, SHAPES, source } from '../lib/ops';
+  import { closing, comma, count, create, GROUPS, head, isChoice, isNumber, isText, MAX_OPS, MODELS, modelWith, OPS, params, type Plan, shape, SHAPES, source } from '../lib/ops';
   import { dragHint } from '../lib/handles';
   import { heat, hot } from '../lib/hot.svelte';
   import Code from './Code.svelte';
+  import CodeField from './CodeField.svelte';
   import Control from './Control.svelte';
   import Icon from './Icon.svelte';
   import Select from './Select.svelte';
@@ -65,7 +69,7 @@
   function set(op: Op, key: string, v: number | string) {
     // Choosing what the other choice already holds swaps the two.
     const param = OPS[op.id].params.find((p) => p.key === key)!;
-    if (!isNumber(param) && param.not && op.values[param.not] === v) op.values[param.not] = op.values[key];
+    if (isChoice(param) && param.not && op.values[param.not] === v) op.values[param.not] = op.values[key];
     op.values[key] = v;
   }
   function start(id: string) {
@@ -103,8 +107,12 @@
     {/if}
     {#if desk.open === pipe.source && SHAPES[pipe.source.id]}
       <div class="controls" {...edits}>
-        {#each params(pipe.source.id, desk.unit) as param (param.key)}
-          <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
+        {#each params(pipe.source.id, desk.unit).filter((p) => !isNumber(p) || !p.when || p.when(pipe.source.values)) as param (param.key)}
+          {#if isText(param)}
+            <CodeField {param} value={String(pipe.source.values[param.key])} size={Number(pipe.source.values.size)} slope={Number(pipe.source.values.slope)} id="{uid}-{param.key}" check={desk.check} remember={desk.remember} onset={(v) => Object.assign(pipe.source.values, v)} />
+          {:else}
+            <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
+          {/if}
         {/each}
       </div>
     {/if}

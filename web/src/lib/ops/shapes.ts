@@ -2,7 +2,26 @@
 import { type Box, type NumberParam, type ShapeDef, type Values, type ValuesOf, type Vec3 } from './types';
 import equations from './equations.json' with { type: 'json' };
 import { solid, solidGlsl } from './solids';
-import { AXES, type Axis, entry, num, pick, shape, tidy } from './util';
+import { GlslError, problem, shader } from './glsl';
+import { AXES, type Axis, entry, num, pick, shape, text, tidy } from './util';
+
+/** The code a GLSL shape starts with. */
+const OWN = `// map(p) is the distance from p to the surface in mm, negative inside.
+const float R = 1.5;
+
+float roundBox(vec3 p, vec3 size, float r) {
+  vec3 q = abs(p) - size + r;
+  return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r;
+}
+
+float map(vec3 p) {
+  float d = roundBox(p, vec3(12, 8, 5), R);
+  for (int i = -1; i <= 1; i++) {
+    d = max(d, 3. - length(p.xy - vec2(float(i) * 7., 0)));
+  }
+  return d;
+}
+`;
 
 export const pointing = pick('axis', 'Points along', AXES, 'z');
 export const about = (half: number[]): Box => ({ lo: half.map((x) => -x) as Vec3, hi: half as Vec3 });
@@ -202,5 +221,27 @@ export const SHAPES: Record<string, ShapeDef> = {
     box: (v) => about([v.size / 2, v.size / 2, v.size / 2]),
     distorts: true,
     named: (v) => v.equation.replace(/[^a-z0-9]+/g, '_')
+  }),
+  glsl: shape({
+    label: 'GLSL',
+    params: [text('code', 'Code', OWN, problem), num('size', 'Size', 2, 120, 1, 30), { ...num('slope', 'Slope', 1, 1000, 0.01, 1, ''), when: () => false }],
+    python: (v) => `glsl(${pythonText(v.code)}, ${tidy(v.size / 2)}, slope=${v.slope})`,
+    uniforms: (v) => [v.size / 2, v.slope],
+    head: (v, prefix) => {
+      try { return shader(v.code, prefix); } catch (e) {
+        if (!(e instanceof GlslError)) throw e;
+        return shader('float map(vec3 p) { return 1.; }', prefix); // code the checks refuse draws nothing rather than breaking the shader
+      }
+    },
+    glsl: (u, _, prefix) => `${prefix}steps = 0; float d = ${prefix}map(p);
+      vec3 b = abs(p) - ${u(0)}; float c = length(max(b, 0.)) + min(max(b.x, max(b.y, b.z)), 0.), v = max(d, c) / ${u(1)};
+      if (c > d) cut = min(cut, abs(v));
+      return v;`,
+    box: (v) => about([v.size / 2, v.size / 2, v.size / 2]),
+    distorts: true,
+    named: () => 'custom'
   })
 };
+
+/** Code as a Python string over several lines. The backslash after the opening quotes keeps its lines numbered as in the app. */
+const pythonText = (code: string) => `"""\\\n${code.replace(/\\/g, '\\\\').replace(/"""/g, '\\"\\"\\"').replace(/\n*$/, '')}\n"""`;

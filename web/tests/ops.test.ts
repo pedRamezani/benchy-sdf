@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
 import { guides, lockTo, opAt, places, put, settle, type Stance, stance, type Turn, turned, where } from '../src/lib/handles';
 import { type Axis, type Box, count, create, defined, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
+import { LIMIT, problem, shader } from '../src/lib/ops/glsl';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
 import { build, type Fixture } from './build';
@@ -265,4 +267,39 @@ test('a drag that starts along an arm moves along that arm alone, one across mov
   expect(lockTo(s, [0, 1], [5, 5])).toBeUndefined();
   expect(lockTo(s, [0, 1], [5, 4], true)).toBe(0);
   expect(lockTo(s, [0, 1, 2], [5, 5])).toBe(2);
+});
+
+const REFUSED = JSON.parse(readFileSync(new URL('../../tests/glsl/refused.json', import.meta.url), 'utf8')) as [string, string][];
+
+test.each(REFUSED)('refuses the GLSL that Python refuses: %s', (code, says) => {
+  expect(problem(code)).toContain(says);
+});
+
+test('GLSL of your own gets its own names and a loop budget in the shader', () => {
+  const code = '#define N 3\nconst float R = 2.;\nfloat ring(vec3 p, float r) { return length(p) - r; }\nfloat map(vec3 p) {\n  float d = 1e9;\n  for (int i = 0; i < N; i++) d = min(d, ring(p, R * float(i)));\n  return d;\n}\n';
+  expect(problem(code)).toBeUndefined();
+  const out = shader(code, 'own3_');
+  expect(out).toMatch(/^int own3_steps;\n#line 1\n/);
+  // Names from the top get the prefix, locals and built-ins keep theirs, and lines stay where they were.
+  expect(out.split('\n').slice(2)).toEqual([
+    '',
+    'const float own3_R = 2. ; ',
+    'float own3_ring ( vec3 p , float r ) { return length ( p ) - r ; } ',
+    'float own3_map ( vec3 p ) { ',
+    'float d = 1e9 ; ',
+    `for ( int i = 0 ; i < 3 ; i ++ ) { if (++own3_steps > ${LIMIT}) break; d = min ( d , own3_ring ( p , own3_R * float ( i ) ) ) ; } `,
+    'return d ; ',
+    '} ',
+    ''
+  ]);
+  // A shape of your own prints its code as Python reads it, numbered from the same first line.
+  const s = shape('glsl', { code, size: 10, slope: 1.25 });
+  expect(SHAPES.glsl.python(s.values)).toBe(`glsl("""\\\n${code.trimEnd()}\n""", 5, slope=1.25)`);
+  expect(field(plan(base, { source: s, ops: [] })).source).toContain('own0_steps = 0; float d = own0_map(p);');
+});
+
+test('a link cannot bring in GLSL the checks refuse', () => {
+  const s = shape('glsl', {});
+  const bad = encode({ model: 'original', source: { ...s, values: { ...s.values, code: 'uniform float t; float map(vec3 p) { return t; }' } }, ops: [] });
+  expect(decode(bad).source.values.code).toBe(s.values.code);
 });

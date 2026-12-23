@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isNumber, type Param } from '../lib/ops';
+  import { isChoice, isNumber, type Param } from '../lib/ops';
   import { wheel } from '../lib/wheel';
   import Select from './Select.svelte';
 
@@ -31,12 +31,12 @@
       <span aria-hidden="true">{param.unit.trim()}</span>
     </span>
   </div>
-{:else if param.options.length > SIDE_BY_SIDE}
+{:else if isChoice(param) && param.options.length > SIDE_BY_SIDE}
   <div class="control list" class:hot role="group" aria-label={param.label} onpointerenter={enter} onpointerleave={leave} onfocusin={enter} onfocusout={leave}>
     <span class="name" aria-hidden="true">{param.label}</span>
     <Select label={param.label} hideLabel {value} options={param.options.map((o) => ({ value: o, label: param.names?.[o] ?? o }))} onchange={(v) => onchange(v)} />
   </div>
-{:else}
+{:else if isChoice(param)}
   <fieldset class="control" class:hot onpointerenter={enter} onpointerleave={leave} onfocusin={enter} onfocusout={leave}>
     <legend>{param.label}</legend>
     <div class="seg">

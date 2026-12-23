@@ -29,7 +29,12 @@ export function field(p: Plan, skip?: Op): { source: string; grids: Grid[] } {
   // with k; it reads no measured grids, as those belong to the shape with every operation.
   const pipe = (p: Plan, k = ''): string => {
     let f = 'f0';
-    if (p.source.id !== 'model') src += `float ${(f = `${k}s${p.slot}`)}(vec3 p) { ${SHAPES[p.source.id].glsl(u(p.slot), p.source.values)} }\n`;
+    if (p.source.id !== 'model') {
+      // Code of its own is written once; the ghost's copy of the shape calls the same.
+      const def = SHAPES[p.source.id], prefix = `own${p.slot}_`;
+      if (!k && def.head) src += def.head(p.source.values, prefix);
+      src += `float ${(f = `${k}s${p.slot}`)}(vec3 p) { ${def.glsl(u(p.slot), p.source.values, prefix)} }\n`;
+    }
     for (const [i, { op, slot, before, other, rough }] of p.stages.entries()) {
       if (!op.on) continue;
       const seam = other ? (op.values.smooth as number) : 0;
