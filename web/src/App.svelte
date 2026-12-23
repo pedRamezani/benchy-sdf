@@ -44,10 +44,9 @@
   // What the export button makes, remembered between visits. Slicers need an upload, which only the site can take.
   const canUpload = uploads(location);
   const choices = targets(canUpload);
-  const remembered = choices.find((c) => c.value === localStorage.getItem('benchysdf.target'))?.value ?? '3mf';
-  let target = $state<Target>(remembered);
-  // A remembered slicer uploads as soon as the button is pressed, so it says so from the start, as when it is chosen.
-  if (isSlicer(remembered)) note = NOTICE;
+  let kept: string | null = null;
+  try { kept = localStorage.getItem('benchysdf.target'); } catch { /* storage blocked: start with the 3MF */ }
+  let target = $state<Target>(choices.find((c) => c.value === kept)?.value ?? '3mf');
   // The last file sent to a slicer: the note links to it, and offers it as a download if the slicer did not open.
   let sent = $state.raw<{ href: string; file: Blob; name: string; slicer: string }>();
   let uploading = $state(false);
@@ -55,8 +54,8 @@
   let stop: AbortController | undefined;
   function aim(t: Target) {
     target = t; sent = undefined;
-    localStorage.setItem('benchysdf.target', t);
-    note = isSlicer(t) ? NOTICE : '';
+    try { localStorage.setItem('benchysdf.target', t); } catch { /* not remembered */ }
+    note = '';
   }
 
   let stage = 'loading the distance field';
@@ -202,7 +201,8 @@
         const slicer = SLICERS[to].name, done = { href: '', file: blob, name: `${name}.3mf`, slicer };
         const why = blob.size > MAX_BYTES ? `Over ${qty(MAX_BYTES / 1024 ** 2, 'MB')}, too large to upload` : await (async () => {
           uploading = true;
-          try { done.href = link(to, await upload(blob, name, signal)); return ''; }
+          // The user's own file goes up as "model", so its name stays on their device.
+          try { done.href = link(to, await upload(blob, own ? 'model' : name, signal)); return ''; }
           catch (e) { if (signal.aborted) throw e; return `Upload failed (${e instanceof Error ? e.message : String(e)})`; }
         })();
         sent = done;
@@ -254,6 +254,8 @@
         <p class="state" role="status">Unpacking the distance field</p>
       {/if}
       <div class="note">
+        <!-- Its own line, so no other note covers it: pressing the button uploads while a slicer is the target. -->
+        {#if isSlicer(target)}<p class="notice">{NOTICE}</p>{/if}
         <p role="status">{opening === undefined ? note : opening ? `Measuring the distance field, ${Math.round(opening * 100)}%` : wrapping ? 'Closing it with a skin, which takes a few seconds' : 'Reading the file'}</p>
         {#if sent && opening === undefined && !busy}
           <div class="sent">
@@ -301,6 +303,7 @@
   .state { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-xl); color: var(--color-muted); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
   .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); display: grid; justify-items: start; gap: var(--space-xs); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
   .note .btn { pointer-events: auto; }
+  .notice { color: var(--color-muted); }
   .sent { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
   .sent a { text-decoration: none; }
   .panel { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--color-rule); background: var(--color-paper-2); color: var(--color-ink); }

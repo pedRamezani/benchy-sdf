@@ -77,10 +77,33 @@ test('Open in OrcaSlicer uploads a 3MF and links the slicer to it', async ({ pag
   expect(posted?.name).toBe('box');
   expect(posted?.body?.subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04', 'binary'));
   await expect(page.getByText(/^20.0\s×\s20.0\s×\s20.0\smm, 8.00\scm³.*Uploaded; the link works for 1\shour\.$/)).toBeVisible();
+  // The notice is its own line: the export's note does not replace it.
+  await expect(page.getByText(/^Uploads only the 3MF/)).toBeVisible();
   // If the slicer does not open, the same file is a download away.
   const wait = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download 3MF instead' }).click();
   expect((await wait).suggestedFilename()).toBe('box.3mf');
+});
+
+test('a file of the user\'s own goes up as "model", with the notice still shown', async ({ page }) => {
+  let name: string | null = '';
+  await page.route('/api/files?*', (route) => {
+    name = new URL(route.request().url()).searchParams.get('name');
+    return route.fulfill({ status: 201, json: { url: 'https://benchysdf.fyi/f/0123456789abcdef0123456789abcdef/model.3mf' } });
+  });
+  await page.getByRole('combobox', { name: 'Detail' }).click();
+  await page.getByRole('option', { name: '0.3 mm' }).click();
+  await aim(page, 'OrcaSlicer');
+  await pick(page, 'client-prototype.stl', binary(cube(20)));
+  await expect(page.getByText(/, read in/)).toBeVisible();
+  await expect(page.getByText(/^Uploads only the 3MF/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open in OrcaSlicer' }).click();
+  await expect(page.getByRole('link', { name: 'Open in OrcaSlicer' })).toBeVisible({ timeout: 30_000 });
+  expect(name).toBe('model');
+  // Downloaded, it keeps its own name.
+  const wait = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download 3MF instead' }).click();
+  expect((await wait).suggestedFilename()).toBe('client-prototype-sdf.3mf');
 });
 
 test('a refused upload offers the 3MF that was made, without meshing again', async ({ page }) => {

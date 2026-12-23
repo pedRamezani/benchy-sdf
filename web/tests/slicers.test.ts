@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { measure, stl, threemf, zip } from '../src/lib/mesher';
 import { link, minutes, NOTICE, targets, uploads } from '../src/lib/slicers';
 import { NB } from '../src/lib/text';
+import { onlyOurs } from '../worker/zip';
 import worker, { client, type Env, filename, KEEP_MS, MAX_BYTES, MAX_STORED } from '../worker';
 
 /** The entries of a zip with their CRC-32 checked, read from the central directory the way slicers read it. */
@@ -97,13 +98,22 @@ function site(allowed = Infinity) {
         return Promise.resolve(f ? { body: new Blob([f.body]).stream(), size: f.size, uploaded: f.uploaded, writeHttpMetadata: (h: Headers) => { h.set('Content-Type', f.type); h.set('Content-Disposition', f.disposition); } } : null);
       },
       delete: (key) => { stored.delete(key); return Promise.resolve(); },
-      list: () => { calls.list++; return Promise.resolve({ objects: [...stored.values()].map((o) => ({ size: o.size })), truncated }); }
+      // Two pages, so a test sees the cursor followed; `truncated` makes it endless.
+      list: ({ cursor } = {}) => {
+        calls.list++;
+        const all = [...stored.values()].map((o) => ({ size: o.size, uploaded: o.uploaded })), half = Math.ceil(all.length / 2);
+        return Promise.resolve(truncated || !cursor ? { objects: cursor ? [] : all.slice(0, half), truncated: true, cursor: 'next' } : { objects: all.slice(half), truncated: false });
+      }
     },
     UPLOADS: { limit: ({ key }) => { keys.push(key); return Promise.resolve({ success: allowed-- > 0 }); } },
     ASSETS: { fetch: () => Promise.resolve(new Response('the app')) }
   };
   const call = (path: string, init?: RequestInit) => worker.fetch(new Request(`https://benchysdf.fyi${path}`, init), env);
-  return { stored, calls, keys, call, fill: (size: number, cut = false) => { stored.set('x'.repeat(32), { body: new ArrayBuffer(0), size, type: '', disposition: '', uploaded: new Date() }); truncated = cut; } };
+  const fill = (size: number, { endless = false, age = 0 } = {}) => {
+    stored.set('x'.repeat(32), { body: new ArrayBuffer(0), size, type: '', disposition: '', uploaded: new Date(Date.now() - age) });
+    truncated = endless;
+  };
+  return { stored, calls, keys, call, fill, env };
 }
 
 /** An upload as the page sends it, with any header replaced or (as null) left out. */
@@ -125,11 +135,11 @@ test('the worker keeps a 3MF behind a random link for an hour', async () => {
   expect(got.headers.get('Content-Disposition')).toBe('attachment; filename="my-boat.3mf"');
   expect(new Uint8Array(await got.arrayBuffer())).toEqual(file);
 
-  // After the hour the link stops working; the file stays for the lifecycle rule to delete.
+  // After the hour the link stops working, and asking for it deletes the file.
   const [key] = stored.keys();
   stored.get(key)!.uploaded = new Date(Date.now() - KEEP_MS - 1);
   expect((await call(path)).status).toBe(404);
-  expect(stored.size).toBe(1);
+  expect(stored.size).toBe(0);
   expect((await call('/f/not-a-key/boat.3mf')).status).toBe(200); // not ours: the app's 404 page, from the assets
 });
 
@@ -157,17 +167,52 @@ test('the worker refuses what the page did not make, before any R2 operation', a
   expect(calls).toEqual({ put: 0, list: 0 });
 });
 
-test('the worker counts uploads per address, and an IPv6 /64 as one', async () => {
+test('the worker counts uploads per address, and an IPv6 /56 as one', async () => {
   const { calls, keys, call } = site(2), file = await made();
-  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b:1::1' }))).status).toBe(201);
-  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b:ffff::2' }))).status).toBe(201);
-  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b::3' }))).status).toBe(429);
-  expect(new Set(keys)).toEqual(new Set(['2001:db8:a:b::/64']));
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b01:1::1' }))).status).toBe(201);
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:bff:ffff::2' }))).status).toBe(201);
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b00::3' }))).status).toBe(429);
+  expect(new Set(keys)).toEqual(new Set(['2001:db8:a:b00::/56']));
   expect(calls.put).toBe(2);
   expect(client('203.0.113.7')).toBe('203.0.113.7');
-  expect(client('2003:CB:7722:AE00:CC88:FBDE:739A:B6A0')).toBe('2003:cb:7722:ae00::/64');
-  expect(client('2001:db8::1')).toBe('2001:db8:0:0::/64');
-  expect(client('::1')).toBe('0:0:0:0::/64');
+  expect(client('2003:CB:7722:AE00:CC88:FBDE:739A:B6A0')).toBe('2003:cb:7722:ae00::/56');
+  expect(client('2001:db8::1')).toBe('2001:db8:0:0::/56');
+  expect(client('2001:db8:0:1::1')).toBe('2001:db8:0:0::/56');
+  expect(client('::1')).toBe('0:0:0:0::/56');
+  // IPv4 written as IPv6 counts as itself, not as one shared ::ffff prefix.
+  expect(client('::ffff:198.51.100.1')).toBe('198.51.100.1');
+  expect(client('::ffff:203.0.113.9')).toBe('203.0.113.9');
+});
+
+test('the worker wants the client address, except on localhost', async () => {
+  const { calls, keys, call } = site(), file = await made();
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': null }))).status).toBe(400);
+  expect(calls).toEqual({ put: 0, list: 0 });
+  const local = await worker.fetch(new Request('http://localhost/api/files', upload(file, { 'CF-Connecting-IP': null, 'Sec-Fetch-Site': null, Origin: 'http://localhost' })), {
+    ...site().env, UPLOADS: { limit: ({ key }) => { keys.push(key); return Promise.resolve({ success: true }); } }
+  });
+  expect(local.status).toBe(201);
+  expect(keys).toEqual(['localhost']);
+});
+
+test('the worker keeps only zips of the entries the page writes', async () => {
+  const { stored, call } = site(), file = await made();
+  const refused = async (body: Uint8Array) => { const r = await call('/api/files', upload(body)); return [r.status, ((await r.json()) as { error: string }).error]; };
+  const ours = (more: [string, string[]][] = []) => zip([['[Content_Types].xml', ['<Types/>']], ['_rels/.rels', ['<Relationships/>']], ['3D/3dmodel.model', ['<model/>']], ...more]);
+  expect((await call('/api/files', upload(new Uint8Array(await ours())))).status).toBe(201);
+  // A slicer project's settings and G-code.
+  expect(await refused(new Uint8Array(await ours([['Metadata/project_settings.config', ['{"machine_start_gcode": "G28"}']]])))).toEqual([415, 'not a 3MF from the page']);
+  // The same entry twice.
+  expect((await refused(new Uint8Array(await ours([['3D/3dmodel.model', ['<model/>']]]))))[0]).toBe(415);
+  // A directory naming something else than the entries (slicers read the directory).
+  const renamed = file.slice(), at = renamed.length - 22 - (46 + 11) - (46 + 16) + 46;
+  expect(new TextDecoder().decode(renamed.subarray(at, at + 11))).toBe('_rels/.rels');
+  renamed[at] = 0x58;
+  expect((await refused(renamed))[0]).toBe(415);
+  // Anything after the end.
+  const longer = new Uint8Array(file.length + 4); longer.set(file);
+  expect((await refused(longer))[0]).toBe(415);
+  expect(stored.size).toBe(1);
 });
 
 test('the worker stops taking files when the bucket holds a gigabyte', async () => {
@@ -177,9 +222,11 @@ test('the worker stops taking files when the bucket holds a gigabyte', async () 
   const full = await call('/api/files', upload(file));
   expect(full.status).toBe(503);
   expect(await full.json()).toEqual({ error: 'storage is full' });
-  fill(0, true);
+  fill(0, { endless: true });
   expect((await call('/api/files', upload(file))).status).toBe(503); // too many files to add up
-  expect(calls.put).toBe(1);
+  fill(MAX_STORED, { age: KEEP_MS + 1 });
+  expect((await call('/api/files', upload(file))).status).toBe(201); // expired files no longer count
+  expect(calls.put).toBe(2);
 });
 
 test('the worker keeps nothing whose body is not the length it said', async () => {
@@ -202,4 +249,19 @@ test('file names are kept safe', () => {
   expect(filename('../../etc"/x')).toBe('etc-x.3mf');
   expect(filename('part-sdf.3mf')).toBe('part-sdf.3mf');
   expect(filename('a'.repeat(200))).toBe(`${'a'.repeat(64)}.3mf`);
+});
+
+test('the entry check reads a zip that arrives a few bytes at a time', async () => {
+  const through = async (bytes: Uint8Array, size: number) => {
+    const check = onlyOurs();
+    const chunks = new ReadableStream<Uint8Array>({ start: (c) => { for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size)); c.close(); } });
+    const failed = await new Response(chunks.pipeThrough(check.stream)).arrayBuffer().then(() => false, () => true);
+    return failed ? check.refused() : '';
+  };
+  const file = await made(), project = new Uint8Array(await zip([['[Content_Types].xml', ['<Types/>']], ['Metadata/project_settings.config', ['{}']]]));
+  for (const size of [1, 7, 4096]) {
+    expect(await through(file, size)).toBe('');
+    expect(await through(project, size)).toMatch(/entry the page does not write/);
+    expect(await through(file.subarray(0, file.length - 1), size)).toBe('cut short');
+  }
 });
