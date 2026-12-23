@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pytest
 from helpers import brute, cloud, on_surface
+from scipy.spatial import KDTree
+from skimage.measure import marching_cubes
 
 from benchysdf import MeshSDF, benchy_baked, box, cylinder, sphere
 from benchysdf._mesh import check_closed, volume
+from benchysdf.ops.offsets import _SHEETS
+
+if TYPE_CHECKING:
+    from benchysdf._util import Lattice
+    from benchysdf.sdf import Field
+
+APP = json.loads((Path(__file__).parent.parent / "web/src/lib/ops/equations.json").read_text())
 
 
 def test_booleans() -> None:
@@ -39,6 +53,8 @@ FIELDS = {
     "hollow": lambda s: s.hollow(1),
     "lattice": lambda s: s.lattice(8, 1, 1),
     "lattice fcc": lambda s: s.lattice(8, 1, 1, kind="fcc", smooth=1.5),
+    "lattice neovius": lambda s: s.lattice(8, 1, 1, kind="neovius"),
+    "lattice frd": lambda s: s.lattice(6, 1.5, 1, kind="frd", smooth=1),
     "ripple": lambda s: s.ripple(0.5, 6),
     "union": lambda s: s.union(sphere(9, (20, 0, 20)), smooth=4),
     "intersect": lambda s: s.intersect(sphere(20, (0, 0, 20)), smooth=4),
@@ -162,16 +178,71 @@ def test_fcc_rods_are_exact_without_smoothing() -> None:
     np.testing.assert_allclose(s(p), _rods(p, 8, 0.2), atol=1e-9)
 
 
-def test_gyroid_without_smoothing_is_unchanged() -> None:
-    """The sheet and its skin as they were before the joints could be rounded."""
-    cube = box(40, (20, 20, 20))
+def test_without_smoothing_the_skin_is_a_plain_minimum() -> None:
+    cube, endless = box(40, (20, 20, 20)), box(1e4)
     p = cloud(cube, 20000)
-    k, d = 2 * np.pi / 10, cube(p)
-    sn, cs = np.sin(k * p), np.cos(k * p)
-    g = sn[:, 0] * cs[:, 1] + sn[:, 1] * cs[:, 2] + sn[:, 2] * cs[:, 0]
-    old = np.maximum(d, np.minimum(np.abs(g) / (np.sqrt(3) * k) - 0.5 * 1.5 / np.sqrt(3), -(d + 1)))
-    np.testing.assert_allclose(cube.lattice(10, 1, 1, smooth=0)(p), old, atol=1e-12)
-    assert cube.lattice(10, 1, 1, smooth=2)(p).min() < old.min()  # with smoothing the skin joint grows
+    d, sheet = cube(p), endless.lattice(10, 1)(p)  # so far inside that only the sheet is left
+    np.testing.assert_allclose(cube.lattice(10, 1, 1, smooth=0)(p), np.maximum(d, np.minimum(sheet, -(d + 1))))
+    assert cube.lattice(10, 1, 1, smooth=2)(p).min() < sheet.min()  # with smoothing the skin joint grows
+
+
+SHEETS: dict[Lattice, str] = {
+    "gyroid": "gyroid",
+    "schwarz_p": "schwarz p",
+    "diamond": "diamond",
+    "neovius": "neovius",
+    "iwp": "i-wp",
+}
+SHEETS |= {"fischer_koch_s": "fischer-koch s", "frd": "frd", "split_p": "split p"}
+
+
+@pytest.mark.parametrize("kind", SHEETS)
+def test_sheets_are_the_app_equations_and_their_gradients(kind: Lattice) -> None:
+    fn = _SHEETS[kind][0]
+    expr = re.sub(r"\b(sin|cos)\(", r"np.\1(", APP[SHEETS[kind]]["expr"])
+    u = np.random.default_rng(6).uniform(-7, 7, (20000, 3))
+    value, grad = fn(u)
+    np.testing.assert_allclose(value, eval(f"lambda x, y, z: {expr}", {"np": np})(*u.T), atol=1e-12)
+    e = np.eye(3) * 1e-6
+    np.testing.assert_allclose(grad, np.stack([fn(u + d)[0] - fn(u - d)[0] for d in e], 1) / 2e-6, atol=1e-7)
+
+
+@pytest.mark.parametrize("kind", SHEETS)
+@pytest.mark.parametrize("wall", [0.3, 1.0, 2.6])
+def test_sheets_stay_a_bound(kind: Lattice, wall: float) -> None:
+    """Between close pairs of points, for thin walls up to the thickest a sheet of an 8 mm cell gets."""
+    s = box(1e4).lattice(cell=8, wall=wall, kind=kind)
+    r = np.random.default_rng(7)
+    p = r.uniform(0, 8, (300000, 3))
+    q = p + r.normal(0, 0.005, p.shape)
+    assert (np.abs(s(p) - s(q)) / np.linalg.norm(p - q, axis=1)).max() <= 1
+
+
+@pytest.mark.parametrize("kind", SHEETS)
+def test_sheet_walls_are_about_wall_thick(kind: Lattice) -> None:
+    """Points on a wall's surface are about half a wall from the zero surface, as a fine mesh of it finds."""
+    cell, wall = 8.0, 1.0
+    k = 2 * np.pi / cell
+    t = np.linspace(-cell, cell, 161)
+    g = np.stack(np.meshgrid(t, t, t, indexing="ij"), -1).reshape(-1, 3)
+    mid = marching_cubes(_SHEETS[kind][0](k * g)[0].reshape(161, 161, 161), 0, spacing=(t[1] - t[0],) * 3)[0] - cell
+    s = box(1e4).lattice(cell=cell, wall=wall, kind=kind)
+    side = on_zero(s, r=np.random.default_rng(8).uniform(-cell / 2, cell / 2, (3000, 3)))
+    d = KDTree(mid).query(side)[0]
+    # Gyroid, Schwarz P and Diamond stay within 10 %; Neovius and F-RD thin to 0.7 where their surfaces curve most.
+    lo, mid, hi = np.percentile(d, [1, 50, 99]) / (wall / 2)
+    assert lo > 0.65
+    assert 0.85 < mid < 1.15
+    assert hi < 1.3
+
+
+def on_zero(s: Field, r: np.ndarray) -> np.ndarray:
+    """Points moved onto the zero surface of s along its gradient."""
+    for _ in range(30):
+        d = s(r)
+        g = np.stack([s(r + e) - s(r - e) for e in np.eye(3) * 1e-4], 1) / 2e-4
+        r = r - (d / np.maximum((g * g).sum(1), 1e-12))[:, None] * g
+    return r[np.abs(s(r)) < 1e-6]
 
 
 def test_smoothing_rounds_the_nodes_and_stays_a_bound() -> None:

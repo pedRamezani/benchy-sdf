@@ -33,6 +33,19 @@ float fcc(vec3 p, float a, float r, float k) {
   }
   return m;
 }
+// A triply periodic surface n in its own units, its value over its gradient; see _SHEETS in src/benchysdf/ops/offsets.py.
+float sheet(vec3 u, float n) {
+  vec3 s = sin(u), c = cos(u), s2 = sin(2. * u), c2 = cos(2. * u), g; float f;
+  if (n < .5) { f = dot(s, c.yzx); g = c * c.yzx - s * s.zxy; }
+  else if (n < 1.5) { f = c.x + c.y + c.z; g = -s; }
+  else if (n < 2.5) { f = s.x * s.y * s.z + s.x * c.y * c.z + c.x * s.y * c.z + c.x * c.y * s.z; g = c * s.yzx * s.zxy + c * c.yzx * c.zxy - s * s.yzx * c.zxy - s * c.yzx * s.zxy; }
+  else if (n < 3.5) { f = 3. * (c.x + c.y + c.z) + 4. * c.x * c.y * c.z; g = -3. * s - 4. * s * c.yzx * c.zxy; }
+  else if (n < 4.5) { f = 2. * dot(c, c.yzx) - (c2.x + c2.y + c2.z); g = 2. * s2 - 2. * s * (c.yzx + c.zxy); }
+  else if (n < 5.5) { f = dot(c2 * s.yzx, c.zxy); g = c * c.yzx * c2.zxy - 2. * s2 * s.yzx * c.zxy - s * c2.yzx * s.zxy; }
+  else if (n < 6.5) { f = 4. * c.x * c.y * c.z - dot(c2, c2.yzx); g = 2. * s2 * (c2.yzx + c2.zxy) - 4. * s * c.yzx * c.zxy; }
+  else { f = 1.1 * dot(s2 * c.yzx, s.zxy) - .2 * dot(c2, c2.yzx) - .4 * (c2.x + c2.y + c2.z); g = 1.1 * (2. * c2 * c.yzx * s.zxy + c * s2.yzx * c.zxy - s * s.yzx * s2.zxy) + .4 * s2 * (c2.yzx + c2.zxy + 2.); }
+  return abs(f) / max(length(g), 1e-30);
+}
 // Distance to a corner from how far a point is beyond each of its two sides.
 float corner(vec2 q) { return length(max(q, 0.)) + min(max(q.x, q.y), 0.); }
 // The same for the eight corners of a box, see _outside() in src/benchysdf/shapes.py.
