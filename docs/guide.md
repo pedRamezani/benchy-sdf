@@ -24,6 +24,7 @@ b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)]).save("turning.3mf"
 b.sweep([(0, 0, 0), (20, 10, 0), (40, 0, 15)]).save("trail.3mf")  # everything it passes through
 b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your own
 b.voxelize(2).save("blocky.stl")  # 2 mm cubes; scale=, turn=, jitter=, seed= scatter them
+b.rotate("y", -20).layer_shift(2.5, 2).rotate("y", 20)  # tilted slabs, each pushed sideways
 ```
 
 | Kind | Operations | Distance afterwards |
@@ -33,7 +34,7 @@ b.voxelize(2).save("blocky.stl")  # 2 mm cubes; scale=, turn=, jitter=, seed= sc
 | Offset | inflate, shell, hollow, lattice, ripple, displace, round_edges, fill_creases | surface right, distance a safe lower bound |
 | Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
 | Cut and fold | cut, elongate, symmetrize | same |
-| Effect | voxelize | surface right, distance a safe lower bound |
+| Effect | voxelize, layer_shift | surface right, distance a safe lower bound |
 
 ## Weight and balance
 

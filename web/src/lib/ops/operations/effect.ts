@@ -1,6 +1,6 @@
 /** Operations that change the look of the whole surface: cubes, slabs, textures. */
 import { type OpDef } from '../types';
-import { grow, num, op, rad } from '../util';
+import { AXES, grow, num, op, pick, rad } from '../util';
 
 /** Half side of a cube, how far it reaches from its cell's centre along an axis, and the jitter actually used (as cube_reach in Python). */
 export function cubeReach(size: number, scale: number, turn: number, jitter: number): [number, number, number] {
@@ -42,6 +42,27 @@ export const EFFECT = {
     warn: (v) => {
       const j = cubeReach(v.size, v.scale, v.turn, v.jitter)[2];
       return j < v.jitter ? `Jitter stops at ${j.toFixed(2)} mm here: a cube may not reach past the cells beside it. Make the cubes smaller to allow more.` : undefined;
+    },
+    distorts: true
+  }),
+  layer_shift: op({
+    label: 'Layer shift', group: 'Effect', hint: 'Cut into slabs and push each one sideways',
+    params: [num('thickness', 'Slab', 0.5, 12, 0.1, 3), num('shift', 'Shift', 0, 8, 0.05, 1.5), pick('axis', 'Across', AXES, 'z'), num('seed', 'Seed', 0, 99, 1, 0, '')],
+    python: (v) => `.layer_shift(${[`${v.thickness}`, `${v.shift}`, ...(v.axis !== 'z' ? [`axis="${v.axis}"`] : []), ...(v.seed ? [`seed=${v.seed}`] : [])].join(', ')})`,
+    uniforms: (v) => [v.thickness, v.shift, AXES.indexOf(v.axis), v.seed],
+    // Its own slab and the nearer neighbour, each the shape pushed by that slab's offset; the rest is bounded.
+    glsl: (f, u) => `float t = ${u(0)}, m = ${u(1)}, e = t / 100.; int a = int(${u(2)}); uint seed = uint(${u(3)});
+      float x = p[a] / t, k = floor(x), best = max(t / 2. - e, ${f}(p) - m * 1.4142136);
+      for (int i = 0; i < 2; i++) {
+        float n = i == 0 ? k : k + (x - k > .5 ? 1. : -1.); uint key = cellKey(ivec3(int(n), 0, 0), seed);
+        vec3 o = vec3(0); o[(a + 1) % 3] = m * rand(key, 1u); o[(a + 2) % 3] = m * rand(key, 2u);
+        best = min(best, max(${f}(p - o), abs(p[a] - (n + .5) * t) - t / 2. - e));
+      }
+      return best;`,
+    box: (b, v) => {
+      const a = AXES.indexOf(v.axis), out = grow(b, Math.abs(v.shift));
+      out.lo[a] = b.lo[a]; out.hi[a] = b.hi[a];
+      return out;
     },
     distorts: true
   })

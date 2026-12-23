@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from benchysdf import sdf
+from benchysdf._util import AXES, Axis
 
 if TYPE_CHECKING:
     from benchysdf.sdf import SDF
@@ -98,6 +99,39 @@ class Effects:
             return best
 
         return sdf.Field(f, self.bounds + [[-reach], [reach]], shrunk=True)
+
+    def layer_shift(
+        self: SDF, thickness: float = 3.0, shift: float = 1.5, axis: Axis = "z", seed: int = 0
+    ) -> sdf.Field:
+        """Cut into slabs `thickness` mm thick across `axis` and push each sideways by up to `shift` mm per direction.
+
+        Each slab gets its own push, fixed by `seed`, like layer shifts in a print. Slabs overlap by 1 % of their
+        thickness, so the pieces stay joined. The surface is exact; inside, the values are only a bound.
+        """
+        if thickness <= 0:
+            raise ValueError("layer_shift needs thickness > 0")
+        a, t = AXES[axis], thickness
+        side = ((a + 1) % 3, (a + 2) % 3)
+        overlap = t / 100
+
+        def piece(p: np.ndarray, k: np.ndarray) -> np.ndarray:
+            key = cell_key(np.stack([k, 0 * k, 0 * k], 1), seed)
+            o = np.zeros_like(p)
+            o[:, side[0]], o[:, side[1]] = shift * rand(key, 1), shift * rand(key, 2)
+            return np.maximum(self(p - o), np.abs(p[:, a] - (k + 0.5) * t) - t / 2 - overlap)
+
+        def f(p: np.ndarray) -> np.ndarray:
+            x = p[:, a] / t
+            k = np.floor(x).astype(np.int64)
+            # Its own slab and the nearer neighbour; all others are at least half a slab away, and pushed copies of
+            # the shape at most shift * sqrt(2) from where it was.
+            near = k + np.where(x - k > 0.5, 1, -1)
+            far = np.maximum(t / 2 - overlap, self(p) - shift * np.sqrt(2))
+            return np.minimum(np.minimum(piece(p, k), piece(p, near)), far)
+
+        grow = np.full(3, abs(shift))
+        grow[a] = 0
+        return sdf.Field(f, self.bounds + [-grow, grow], shrunk=True)
 
 
 def turned(q: np.ndarray, a: np.ndarray, axes: tuple[int, int]) -> np.ndarray:

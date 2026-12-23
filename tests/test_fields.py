@@ -50,6 +50,8 @@ FIELDS = {
     "sweep": lambda s: s.sweep([(0, 0, 0), (25, 12, 0), (50, 0, 15)], step=0.5),
     "symmetrize": lambda s: s.symmetrize("x", 0, "below"),
     "voxelize": lambda s: s.voxelize(2),
+    "layer_shift": lambda s: s.layer_shift(3, 2, seed=1),
+    "layer_shift x": lambda s: s.layer_shift(4, 3, "x"),
     "voxelize glitched": lambda s: s.voxelize(2.5, scale=0.8, turn=30, jitter=0.5, seed=4),
 }
 
@@ -165,3 +167,15 @@ def test_voxelize_fills_cells_whose_centre_is_inside(b: MeshSDF) -> None:
     assert inside.sum() > 100
     np.testing.assert_allclose(s(p[inside]), -1, atol=1e-9)
     assert (s(p[~inside]) >= 0).all()
+
+
+def test_layer_shift_moves_whole_slabs(b: MeshSDF) -> None:
+    """Inside one slab the result is the boat moved by a single offset, sideways only."""
+    s = b.layer_shift(4, 3, seed=2)
+    p = cloud(b, 20000, pad=0)
+    p = p[(p[:, 2] > 21) & (p[:, 2] < 23)]  # the middle of the slab from 20 to 24
+    d = s(p)
+    sign = np.sign(d[np.abs(d) > 0.05])
+    offsets = [(x, y) for x in np.linspace(-3, 3, 61) for y in np.linspace(-3, 3, 61)]
+    match = max((np.sign(b(p - (x, y, 0)))[np.abs(d) > 0.05] == sign).mean() for x, y in offsets)
+    assert match > 0.995
