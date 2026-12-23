@@ -8,6 +8,7 @@ import numpy as np
 
 from benchysdf import _mesh, sdf
 from benchysdf._util import AXES, Axis, Ease, Fn, Span, easing
+from benchysdf.ops.effects import cell_key, rand
 from benchysdf.path import Path as Curve
 
 if TYPE_CHECKING:
@@ -99,6 +100,39 @@ class Warps:
 
         return m.deform(f, max_edge)
 
+    def melt(
+        self: SDF,
+        amount: float = 0.3,
+        spread: float = 0.4,
+        uneven: float = 0.5,
+        seed: int = 0,
+        span: Span = None,
+        center: tuple[float, float] | None = None,
+        max_edge: float = 1.0,
+    ) -> sdf.MeshSDF:
+        """Melt down onto the bed: the top sinks by about `amount` of the z `span` and the base spreads out.
+
+        Near the bottom of the span x and y grow away from `center` (the middle of the shape) by up to `spread`
+        times. Heights then sink by amount * t * t of the span, t from 0 at its bottom to 1 at its top, so the base
+        stays put. `uneven` varies the sink over the shape with three waves half the span long, set by `seed`.
+        """
+        if not 0 <= amount <= 0.45 or spread < 0:
+            raise ValueError("melt needs 0 <= amount <= 0.45 and spread >= 0")
+        m = self.to_mesh()
+        lo, hi = m.bounds[:, 2] if span is None else span
+        c = m.bounds[:, :2].mean(0) if center is None else np.asarray(center, float)
+
+        def f(p: np.ndarray) -> np.ndarray:
+            t = (p[:, 2] - lo) / (hi - lo)
+            xy = c + (p[:, :2] - c) * (1 + spread * (1 - np.clip(t, 0, 1)) ** 3)[:, None]
+            k = sink(xy, amount, uneven, seed, hi - lo)
+            inside = np.clip(t, 0, 1)
+            # Below the span nothing sinks; above it the sink keeps the slope it has at the top.
+            sunk = inside - k * inside**2 + (1 - 2 * k) * np.maximum(t - 1, 0) + np.minimum(t, 0)
+            return np.c_[xy, lo + sunk * (hi - lo)]
+
+        return m.deform(f, max_edge)
+
     def wave(
         self: SDF,
         along: Axis = "x",
@@ -165,3 +199,12 @@ class Warps:
         V = np.concatenate([m.V + s for s in shift])
         F = np.concatenate([m.F + i * len(m.V) for i in range(len(shift))])
         return sdf.MeshSDF(V, F, robust=m.robust)
+
+
+def sink(xy: np.ndarray, amount: float, uneven: float, seed: int, height: float) -> np.ndarray:
+    """How far each place sinks, as a part of the height: `amount`, varied by three seeded waves (as in the GLSL)."""
+    key = cell_key(np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0]]), seed)
+    a, phase = np.pi * rand(key, 1), np.pi * rand(key, 2)
+    k = 2 * np.pi / (height / 2)
+    n = sum(np.sin(k * (np.cos(a[i]) * xy[:, 0] + np.sin(a[i]) * xy[:, 1]) + phase[i]) for i in range(3)) / 3
+    return np.clip(amount * (1 + uneven * n), 0, 0.45)

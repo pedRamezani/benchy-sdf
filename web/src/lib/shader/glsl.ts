@@ -26,6 +26,17 @@ float stitch(vec2 q, float w) {
   float d = length(o - e * clamp(dot(o, e) / dot(e, e), 0., 1.)) / (.2 * w);
   return 2. * max(0., 1. - d * d) - 1.;
 }
+// How far a place sinks, and a point taken back through melt(); a = amount, spread, uneven, seed, b = span, centre.
+float sink(vec2 xy, float amount, float uneven, uint seed, float height) {
+  float k = 6.2831853 / (height / 2.), n = 0.;
+  for (int i = 0; i < 3; i++) { uint key = cellKey(ivec3(i, 0, 0), seed); float a = 3.1415927 * rand(key, 1u); n += sin(k * dot(vec2(cos(a), sin(a)), xy) + 3.1415927 * rand(key, 2u)); }
+  return clamp(amount * (1. + uneven * n / 3.), 0., .45);
+}
+vec3 unmelt(vec3 p, vec4 a, vec4 b) {
+  float H = b.y - b.x, k = sink(p.xy, a.x, a.z, uint(a.w), H), s = (p.z - b.x) / H;
+  float t = s <= 0. ? s : s < 1. - k ? 2. * s / (1. + sqrt(max(0., 1. - 4. * k * s))) : 1. + (s - 1. + k) / (1. - 2. * k);
+  return vec3(b.zw + (p.xy - b.zw) / (1. + a.y * pow(1. - clamp(t, 0., 1.), 3.)), b.x + t * H);
+}
 vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 
 // How far a soft seam of width k moves the surface, see blend() in src/benchysdf/_util.py.

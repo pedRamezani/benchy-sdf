@@ -37,6 +37,7 @@ DEFORMS: dict[str, Callable[[MeshSDF], SDF]] = {
     "twist": lambda s: s.twist(1.5),
     "bend": lambda s: s.bend(60),
     "taper": lambda s: s.taper(0.5),
+    "melt": lambda s: s.melt(0.35, 0.5, 0.8, seed=2),
     "bend_linear": lambda s: s.bend_linear(x=10, y=5),
     "bend_radial": lambda s: s.bend_radial(8),
     "repeat": lambda s: s.repeat(2, 2),

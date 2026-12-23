@@ -1,7 +1,19 @@
 /** Operations that move the surface: stretch, twist, bend and the like. */
 import { type Box, type OpDef, type Vec3 } from '../types';
-import { AXES, named, num, op, pick, rad, smooth, span, stations, tuple } from '../util';
+import { AXES, center, named, num, op, pick, rad, smooth, span, stations, tuple } from '../util';
+import { cellKey, rand } from '../hash';
 import { carry, folds, path, pinned } from '../../path';
+
+/** How far a place sinks, as a part of the height (sink() in warps.py, and in the GLSL). */
+function sink(x: number, y: number, amount: number, uneven: number, seed: number, height: number): number {
+  const k = (2 * Math.PI) / (height / 2);
+  let n = 0;
+  for (let i = 0; i < 3; i++) {
+    const key = cellKey([i, 0, 0], seed), a = Math.PI * rand(key, 1), ph = Math.PI * rand(key, 2);
+    n += Math.sin(k * (Math.cos(a) * x + Math.sin(a) * y) + ph);
+  }
+  return Math.min(0.45, Math.max(0, amount * (1 + (uneven * n) / 3)));
+}
 
 export const DEFORM = {
   stretch: op({
@@ -121,6 +133,28 @@ export const DEFORM = {
       p.z -= ${u(0)} * t * t * (3. - 2. * t); return ${f}(p) * shear(abs(${u(0)}) * 6. * t * (1. - t) / w);`,
     map: (v) => ([x, y, z]) => [x, y, z + v.dz * smooth((Math.hypot(x, y) - v.r0) / (v.r1 - v.r0))],
     box: (b, v) => ({ lo: [b.lo[0], b.lo[1], b.lo[2] + Math.min(0, v.dz)], hi: [b.hi[0], b.hi[1], b.hi[2] + Math.max(0, v.dz)] }),
+    distorts: true
+  }),
+  melt: op({
+    label: 'Melt', group: 'Deform', hint: 'Sink the top and spread the base, unevenly',
+    params: [num('amount', 'Sink', 0, 0.45, 0.01, 0.3, '×'), num('spread', 'Spread', 0, 1.5, 0.01, 0.4, '×'), num('uneven', 'Uneven', 0, 1, 0.01, 0.5, '×'), num('seed', 'Seed', 0, 99, 1, 0, '')],
+    python: (v, b) => `.melt(${v.amount}, ${v.spread}, ${v.uneven}${v.seed ? `, seed=${v.seed}` : ''}, span=(${span(b, 2).join(', ')}), center=(${center(b).slice(0, 2).join(', ')}))`,
+    uniforms: (v, b) => [v.amount, v.spread, v.uneven, v.seed, ...span(b, 2), ...center(b).slice(0, 2)],
+    // Back through the melt in closed form; distances shrink by at most the norm of that map's Jacobian, bounded by
+    // the root of its largest row and column sums.
+    glsl: (f, u) => `vec4 a = vec4(${u(0)}, ${u(1)}, ${u(2)}, ${u(3)}), b = vec4(${u(4)}, ${u(5)}, ${u(6)}, ${u(7)});
+      vec3 q = unmelt(p, a, b); const float h = .01;
+      mat3 J = mat3(unmelt(p + vec3(h, 0, 0), a, b) - q, unmelt(p + vec3(0, h, 0), a, b) - q, unmelt(p + vec3(0, 0, h), a, b) - q) / h;
+      vec3 rows = abs(J[0]) + abs(J[1]) + abs(J[2]), cols = vec3(dot(abs(J[0]), vec3(1)), dot(abs(J[1]), vec3(1)), dot(abs(J[2]), vec3(1)));
+      return ${f}(q) / max(1., sqrt(max(rows.x, max(rows.y, rows.z)) * max(cols.x, max(cols.y, cols.z))));`,
+    map: (v, b) => {
+      const [lo, hi] = span(b, 2), [cx, cy] = center(b), H = hi - lo;
+      return ([x, y, z]) => {
+        const t = (z - lo) / H, w = Math.min(1, Math.max(0, t)), s = 1 + v.spread * (1 - w) ** 3, X = cx + (x - cx) * s, Y = cy + (y - cy) * s;
+        const k = sink(X, Y, v.amount, v.uneven, v.seed, H);
+        return [X, Y, lo + (w - k * w * w + (1 - 2 * k) * Math.max(t - 1, 0) + Math.min(t, 0)) * H];
+      };
+    },
     distorts: true
   }),
   taper: op({
