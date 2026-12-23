@@ -18,6 +18,7 @@ from benchysdf._native import core, i64, ptr
 from benchysdf._util import Fn, points
 from benchysdf.ops.booleans import Booleans
 from benchysdf.ops.convert import Convert
+from benchysdf.ops.effects import Effects
 from benchysdf.ops.folds import Folds
 from benchysdf.ops.motion import Motion
 from benchysdf.ops.offsets import Offsets
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
     from numpy.typing import ArrayLike
 
 
-class SDF(Offsets, Booleans, Folds, Motion, Warps, Convert):
+class SDF(Offsets, Booleans, Folds, Motion, Warps, Effects, Convert):
     """Base field: call it with (..., 3) points. `bounds` is a (2, 3) box containing the solid."""
 
     exact = False

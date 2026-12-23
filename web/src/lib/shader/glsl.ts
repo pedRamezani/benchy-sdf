@@ -16,6 +16,10 @@ uniform vec3 origin; uniform ivec3 dim; uniform int perRow, B; uniform float siz
 
 // Singular value of a shear of the given strength: how much it can shorten a distance.
 float shear(float h) { return 2. / (h + sqrt(h * h + 4.)); }
+// Chris Wellons' lowbias32, and from it random numbers per grid cell, as mix32, cell_key and rand in effects.py.
+uint mix32(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+uint cellKey(ivec3 c, uint seed) { uint h = mix32(seed); h = mix32(uint(c.z) + h); h = mix32(uint(c.y) + h); return mix32(uint(c.x) + h); }
+float rand(uint key, uint n) { return float(mix32(key + n)) / 2147483648. - 1.; }
 vec2 turn(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 
 // How far a soft seam of width k moves the surface, see blend() in src/benchysdf/_util.py.

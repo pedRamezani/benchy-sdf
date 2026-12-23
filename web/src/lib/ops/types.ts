@@ -32,7 +32,7 @@ export interface Op { id: string; on: boolean; values: Values; other?: Pipe }
  */
 export interface OpDef<V extends Values = Values> {
   label: string;
-  group: 'Combine' | 'Deform' | 'Offset' | 'Cut and fold' | 'Place';
+  group: 'Combine' | 'Deform' | 'Offset' | 'Cut and fold' | 'Effect' | 'Place';
   hint: string;
   params: readonly Param[];
   python(v: V, box: Box): string;

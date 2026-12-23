@@ -1,0 +1,48 @@
+/** Operations that change the look of the whole surface: cubes, slabs, textures. */
+import { type OpDef } from '../types';
+import { grow, num, op, rad } from '../util';
+
+/** Half side of a cube, how far it reaches from its cell's centre along an axis, and the jitter actually used (as cube_reach in Python). */
+export function cubeReach(size: number, scale: number, turn: number, jitter: number): [number, number, number] {
+  const h = (scale * size) / 2, extent = h * (turn ? Math.sqrt(3) : 1), j = Math.min(jitter, Math.max(0, 0.9 * size - extent));
+  return [h, extent + j, j];
+}
+
+const VOXEL_DEFAULTS = { scale: 1, turn: 0, jitter: 0, seed: 0 } as const;
+
+export const EFFECT = {
+  voxelize: op({
+    label: 'Voxels', group: 'Effect', hint: 'Rebuild from cubes on a grid; turn and jitter them for a glitch',
+    params: [
+      num('size', 'Cell', 0.5, 8, 0.1, 2), num('scale', 'Cube size', 0.3, 1, 0.01, 1, '×'),
+      num('turn', 'Turn', 0, 45, 1, 0, '°'), num('jitter', 'Jitter', 0, 3, 0.05, 0), num('seed', 'Seed', 0, 99, 1, 0, '')
+    ],
+    python: (v) => {
+      const extra = (Object.keys(VOXEL_DEFAULTS) as (keyof typeof VOXEL_DEFAULTS)[]).filter((k) => v[k] !== VOXEL_DEFAULTS[k]);
+      return `.voxelize(${[`${v.size}`, ...extra.map((k) => `${k}=${v[k]}`)].join(', ')})`;
+    },
+    uniforms: (v) => {
+      const [h, reach, j] = cubeReach(v.size, v.scale, v.turn, v.jitter);
+      return [v.size, h, rad(v.turn), j, v.seed, v.size - reach, Math.sqrt(3) * (h + j)];
+    },
+    // The cubes of the 8 cells around p, and past them a bound: farther cells are at least u(5) away, and every
+    // cube lies within u(6) of its centre, which is inside.
+    glsl: (f, u) => `float s = ${u(0)}, h = ${u(1)}, t = ${u(2)}, j = ${u(3)}; uint seed = uint(${u(4)});
+      vec3 base = floor(p / s); float best = max(${u(5)}, ${f}(p) - ${u(6)});
+      for (int c = 0; c < 8; c++) {
+        vec3 cell = base + vec3(c >> 2, (c >> 1) & 1, c & 1);
+        if (${f}(cell * s) >= 0.) continue;
+        vec3 q = p - cell * s; uint key = cellKey(ivec3(cell), seed);
+        if (j > 0.) q -= j * vec3(rand(key, 4u), rand(key, 5u), rand(key, 6u));
+        if (t > 0.) { q.xy = turn(q.xy, -t * rand(key, 3u)); q.zx = turn(q.zx, -t * rand(key, 2u)); q.yz = turn(q.yz, -t * rand(key, 1u)); }
+        best = min(best, beyond(abs(q) - h));
+      }
+      return best;`,
+    box: (b, v) => grow(b, cubeReach(v.size, v.scale, v.turn, v.jitter)[1]),
+    warn: (v) => {
+      const j = cubeReach(v.size, v.scale, v.turn, v.jitter)[2];
+      return j < v.jitter ? `Jitter stops at ${j.toFixed(2)} mm here: a cube may not reach past the cells beside it. Make the cubes smaller to allow more.` : undefined;
+    },
+    distorts: true
+  })
+} satisfies Record<string, OpDef>;

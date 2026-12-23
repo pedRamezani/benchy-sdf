@@ -5,7 +5,7 @@ import { SHAPES } from './shapes';
 import { type Box, type Op, type Pipe, type Source, type Values, type Vec3 } from './types';
 import { entry, tidy, warp } from './util';
 
-export const GROUPS = ['Combine', 'Deform', 'Offset', 'Cut and fold', 'Place'] as const;
+export const GROUPS = ['Combine', 'Deform', 'Offset', 'Cut and fold', 'Effect', 'Place'] as const;
 /** Operations in one shape, with those of nested ones. Each takes a place among the uniforms, as does each source. */
 export const MAX_OPS = 24;
 export const MAX_SLOTS = 2 * MAX_OPS + 1;

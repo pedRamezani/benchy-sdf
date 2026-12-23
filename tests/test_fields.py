@@ -49,6 +49,8 @@ FIELDS = {
     "elongate": lambda s: s.elongate(x=20, z=5),
     "sweep": lambda s: s.sweep([(0, 0, 0), (25, 12, 0), (50, 0, 15)], step=0.5),
     "symmetrize": lambda s: s.symmetrize("x", 0, "below"),
+    "voxelize": lambda s: s.voxelize(2),
+    "voxelize glitched": lambda s: s.voxelize(2.5, scale=0.8, turn=30, jitter=0.5, seed=4),
 }
 
 
@@ -153,3 +155,13 @@ def test_blend_reads_mm_after_a_shrunk_field() -> None:
     p = np.array([[4.5, 0, 5.2], [5.0, 0, 5.3], [0, 4.8, 5.1]])
     want = box((20, 20, 10)).union(ball, smooth=3)(p)
     np.testing.assert_allclose(flat.union(ball, smooth=3)(p), want, atol=0.05)
+
+
+def test_voxelize_fills_cells_whose_centre_is_inside(b: MeshSDF) -> None:
+    """Every cube is a whole cell: its centre is as deep as half a cell exactly when the boat holds that centre."""
+    s = b.voxelize(2)
+    p = np.floor(cloud(b, 20000, pad=0) / 2) * 2  # cell centres
+    inside = b(p) < 0
+    assert inside.sum() > 100
+    np.testing.assert_allclose(s(p[inside]), -1, atol=1e-9)
+    assert (s(p[~inside]) >= 0).all()

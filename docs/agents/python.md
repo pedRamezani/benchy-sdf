@@ -1,6 +1,6 @@
 # Python package and C++ core
 
-- `sdf.py` holds the field classes and gets the operations from one mixin per kind in `ops/` (`offsets`, `booleans`, `folds`, `motion`, `warps`, `convert`); a new operation goes in the mixin it belongs to. `loading.py` has `benchy()` and `load()`, `mass.py` what `mass()` returns, `_util.py` shared helpers, `shapes.py` the shapes with a formula, `export.py` the STL and 3MF writers, `_mesh.py` mesh helpers, `_core.cpp` the C API of the C++ core, whose parts are in `core/`: `geometry.h`, `mesh.h` (the exact distance), `stl.h` (reading and repairing STL), `wrap.h` (the skin of `load(wrap=)`) and `parallel.h`.
+- `sdf.py` holds the field classes and gets the operations from one mixin per kind in `ops/` (`offsets`, `booleans`, `folds`, `motion`, `warps`, `effects`, `convert`); a new operation goes in the mixin it belongs to. `loading.py` has `benchy()` and `load()`, `mass.py` what `mass()` returns, `_util.py` shared helpers, `shapes.py` the shapes with a formula, `export.py` the STL and 3MF writers, `_mesh.py` mesh helpers, `_core.cpp` the C API of the C++ core, whose parts are in `core/`: `geometry.h`, `mesh.h` (the exact distance), `stl.h` (reading and repairing STL), `wrap.h` (the skin of `load(wrap=)`) and `parallel.h`.
 - `tools/hatch_build.py` compiles `_core.cpp` at install time. `uv run` recompiles it after an edit; nothing compiles at import.
 
 - `mass()` integrates over the closed surface (`moments()` in `_mesh.py`), so it is exact wherever `mesh()` is.
