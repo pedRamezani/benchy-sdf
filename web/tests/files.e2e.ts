@@ -107,12 +107,12 @@ test('a file of the user\'s own goes up as "model", with the notice still shown'
 });
 
 test('a refused upload offers the 3MF that was made, without meshing again', async ({ page }) => {
-  await page.route('/api/files?*', (route) => route.fulfill({ status: 503, json: { error: 'storage is full' } }));
+  await page.route('/api/files?*', (route) => route.fulfill({ status: 429, json: { error: 'too many uploads, wait a minute' } }));
   await page.getByRole('combobox', { name: 'Detail' }).click();
   await page.getByRole('option', { name: '0.3 mm' }).click();
   await aim(page, 'OrcaSlicer');
   await page.getByRole('button', { name: 'Open in OrcaSlicer' }).click();
-  await expect(page.getByText(/Upload failed \(storage is full\): download it instead\.$/)).toBeVisible();
+  await expect(page.getByText(/Upload failed \(too many uploads, wait a minute\): download it instead\.$/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open in OrcaSlicer' })).toHaveCount(0);
   const wait = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download 3MF instead' }).click();

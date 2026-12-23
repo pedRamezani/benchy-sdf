@@ -4,7 +4,7 @@ import { measure, stl, threemf, zip } from '../src/lib/mesher';
 import { link, minutes, NOTICE, targets, uploads } from '../src/lib/slicers';
 import { NB } from '../src/lib/text';
 import { onlyOurs } from '../worker/zip';
-import worker, { client, type Env, filename, KEEP_MS, MAX_BYTES, MAX_STORED } from '../worker';
+import worker, { client, type Env, filename, KEEP_MS, MAX_BYTES } from '../worker';
 
 /** The entries of a zip with their CRC-32 checked, read from the central directory the way slicers read it. */
 function unzip(file: ArrayBuffer): Map<string, string> {
@@ -84,8 +84,7 @@ test('slicers are offered only where the page can upload', () => {
  */
 function site(allowed = Infinity) {
   const stored = new Map<string, { body: ArrayBuffer; size: number; type: string; disposition: string; uploaded: Date }>();
-  const calls = { put: 0, list: 0 }, keys: string[] = [];
-  let truncated = false;
+  const calls = { put: 0 }, keys: string[] = [];
   const env: Env = {
     FILES: {
       put: async (key, body, { httpMetadata }) => {
@@ -97,23 +96,13 @@ function site(allowed = Infinity) {
         const f = stored.get(key);
         return Promise.resolve(f ? { body: new Blob([f.body]).stream(), size: f.size, uploaded: f.uploaded, writeHttpMetadata: (h: Headers) => { h.set('Content-Type', f.type); h.set('Content-Disposition', f.disposition); } } : null);
       },
-      delete: (key) => { stored.delete(key); return Promise.resolve(); },
-      // Two pages, so a test sees the cursor followed; `truncated` makes it endless.
-      list: ({ cursor } = {}) => {
-        calls.list++;
-        const all = [...stored.values()].map((o) => ({ size: o.size, uploaded: o.uploaded })), half = Math.ceil(all.length / 2);
-        return Promise.resolve(truncated || !cursor ? { objects: cursor ? [] : all.slice(0, half), truncated: true, cursor: 'next' } : { objects: all.slice(half), truncated: false });
-      }
+      delete: (key) => { stored.delete(key); return Promise.resolve(); }
     },
     UPLOADS: { limit: ({ key }) => { keys.push(key); return Promise.resolve({ success: allowed-- > 0 }); } },
     ASSETS: { fetch: () => Promise.resolve(new Response('the app')) }
   };
   const call = (path: string, init?: RequestInit) => worker.fetch(new Request(`https://benchysdf.fyi${path}`, init), env);
-  const fill = (size: number, { endless = false, age = 0 } = {}) => {
-    stored.set('x'.repeat(32), { body: new ArrayBuffer(0), size, type: '', disposition: '', uploaded: new Date(Date.now() - age) });
-    truncated = endless;
-  };
-  return { stored, calls, keys, call, fill, env };
+  return { stored, calls, keys, call, env };
 }
 
 /** An upload as the page sends it, with any header replaced or (as null) left out. */
@@ -149,7 +138,7 @@ test('the worker takes uploads only from its own page', async () => {
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': 'same-site' }))).status).toBe(403);
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null, Origin: 'https://example.com' }))).status).toBe(403);
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null }))).status).toBe(403);
-  expect(calls).toEqual({ put: 0, list: 0 });
+  expect(calls).toEqual({ put: 0 });
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null, Origin: 'https://benchysdf.fyi' }))).status).toBe(201);
   expect(stored.size).toBe(1);
 });
@@ -164,7 +153,7 @@ test('the worker refuses what the page did not make, before any R2 operation', a
   expect((await call('/api/files', upload(file, { 'Content-Length': 'lots' }))).status).toBe(411);
   expect((await call('/api/files', upload(file, { 'Content-Length': String(MAX_BYTES + 1) }))).status).toBe(413);
   expect((await call('/api/files')).status).toBe(405);
-  expect(calls).toEqual({ put: 0, list: 0 });
+  expect(calls).toEqual({ put: 0 });
 });
 
 test('the worker counts uploads per address, and an IPv6 /56 as one', async () => {
@@ -187,7 +176,7 @@ test('the worker counts uploads per address, and an IPv6 /56 as one', async () =
 test('the worker wants the client address, except on localhost', async () => {
   const { calls, keys, call } = site(), file = await made();
   expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': null }))).status).toBe(400);
-  expect(calls).toEqual({ put: 0, list: 0 });
+  expect(calls).toEqual({ put: 0 });
   const local = await worker.fetch(new Request('http://localhost/api/files', upload(file, { 'CF-Connecting-IP': null, 'Sec-Fetch-Site': null, Origin: 'http://localhost' })), {
     ...site().env, UPLOADS: { limit: ({ key }) => { keys.push(key); return Promise.resolve({ success: true }); } }
   });
@@ -215,18 +204,11 @@ test('the worker keeps only zips of the entries the page writes', async () => {
   expect(stored.size).toBe(1);
 });
 
-test('the worker stops taking files when the bucket holds a gigabyte', async () => {
-  const { calls, call, fill } = site(), file = await made();
-  fill(MAX_STORED - file.length);
-  expect((await call('/api/files', upload(file))).status).toBe(201); // exactly full
-  const full = await call('/api/files', upload(file));
-  expect(full.status).toBe(503);
-  expect(await full.json()).toEqual({ error: 'storage is full' });
-  fill(0, { endless: true });
-  expect((await call('/api/files', upload(file))).status).toBe(503); // too many files to add up
-  fill(MAX_STORED, { age: KEEP_MS + 1 });
-  expect((await call('/api/files', upload(file))).status).toBe(201); // expired files no longer count
-  expect(calls.put).toBe(2);
+test('an upload costs one R2 operation, however many files the bucket holds', async () => {
+  const { stored, calls, call } = site(), file = await made();
+  for (let i = 0; i < 2000; i++) stored.set(i.toString(16).padStart(32, '0'), { body: new ArrayBuffer(0), size: 1, type: '', disposition: '', uploaded: new Date() });
+  expect((await call('/api/files', upload(file))).status).toBe(201);
+  expect(calls).toEqual({ put: 1 });
 });
 
 test('the worker keeps nothing whose body is not the length it said', async () => {

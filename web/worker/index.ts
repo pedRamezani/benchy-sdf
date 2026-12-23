@@ -15,12 +15,13 @@
  * they refuse costs none.
  *
  * The page's own headers (`Sec-Fetch-Site`, `Origin`) stop other sites' pages from uploading, not scripts, which can
- * send any header. What keeps scripts in bounds is the content check, the rate limit and the cap on what the bucket
- * holds.
+ * send any header. What keeps scripts in bounds is the content check, `MAX_BYTES` and the rate limit. The bucket has
+ * no cap of its own: adding it up would cost a list operation per 1000 files on every upload, and too many tiny files
+ * could block uploads for a day. Abuse can only add storage, which costs cents a day and is gone a day later.
  *
  * Errors are JSON `{ "error": "..." }`, a few words the page shows in its own sentence, with the status: 400 body
  * shorter or longer than it said, or no client address; 403 not from this site; 404 unknown or expired link; 405 wrong
- * method; 411 no length; 413 too big; 415 not a 3MF from the page; 429 too many uploads; 503 the bucket is full.
+ * method; 411 no length; 413 too big; 415 not a 3MF from the page; 429 too many uploads.
  */
 
 import { KEEP_MINUTES, MAX_BYTES } from '../src/lib/slicers';
@@ -41,7 +42,6 @@ export interface Env {
     put(key: string, body: ReadableStream<Uint8Array>, options: { httpMetadata: { contentType: string; contentDisposition: string } }): Promise<unknown>;
     get(key: string): Promise<{ body: ReadableStream; size: number; uploaded: Date; writeHttpMetadata(headers: Headers): void } | null>;
     delete(key: string): Promise<void>;
-    list(options?: { cursor?: string }): Promise<{ objects: { size: number; uploaded: Date }[]; truncated: boolean; cursor?: string }>;
   };
   /** Rate limit of 10 uploads a minute, counted per client (see `client()`). */
   UPLOADS: { limit(options: { key: string }): Promise<{ success: boolean }> };
@@ -51,15 +51,6 @@ export interface Env {
 
 /** How long after its upload a file can be fetched, in ms. */
 export const KEEP_MS = KEEP_MINUTES * 60 * 1000;
-/**
- * The most the files whose links still work may add up to, in bytes. Expired files wait for the lifecycle rule but
- * no longer count, so a full bucket frees itself within `KEEP_MINUTES`. Uploads that arrive at the same moment are
- * each checked against the same total, so together they can pass it, each by at most `MAX_BYTES`; the rate limit
- * keeps that small, and a counter that reserves space (a Durable Object) is not worth it here.
- */
-export const MAX_STORED = 1024 ** 3;
-/** The most pages of 1000 files read to add up the bucket. Past them it counts as full. */
-const PAGES = 20;
 /** A key as `random()` makes it: 32 lowercase hex digits. Anything else under /f/ goes to the assets. */
 const KEY = /^[0-9a-f]{32}$/;
 /**
@@ -87,14 +78,14 @@ export default {
 
 /**
  * Keeps an uploaded 3MF under a new random key. The checks run cheapest first and all before R2 is touched: where
- * the request comes from, its type, its declared length, the client's address and the rate limit, then the first
- * bytes of the body, and last how full the bucket is. The body is never held whole: only its first `HEAD` bytes are
+ * the request comes from, its type, its declared length, the client's address and the rate limit, and last the first
+ * bytes of the body. An upload costs one R2 operation, the put. The body is never held whole: only its first `HEAD` bytes are
  * read here, and the rest streams to R2 through the entry check and the length check, either of which fails the put.
  *
  * @param request - The POST from the page, with the 3MF as its body and its length in `Content-Length`.
  * @param url - Its URL: `?name=` names the file, and its origin starts the link, so a preview links to itself.
  * @param env - The bindings.
- * @returns 201 with `{ url }`, the link a slicer can fetch; or 400, 403, 411, 413, 415, 429 or 503 with `{ error }`.
+ * @returns 201 with `{ url }`, the link a slicer can fetch; or 400, 403, 411, 413, 415 or 429 with `{ error }`.
  */
 async function put(request: Request, url: URL, env: Env): Promise<Response> {
   if (!sameSite(request, url)) return answer({ error: 'not from this site' }, 403);
@@ -110,10 +101,6 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
   if (!request.body) return answer({ error: 'not a 3MF' }, 415);
   const { head, whole } = await peek(request.body, HEAD);
   if (!madeHere(head)) { await whole.cancel(); return answer({ error: 'not a 3MF' }, 415); }
-  if ((await kept(env)) + length > MAX_STORED) {
-    await whole.cancel();
-    return answer({ error: 'storage is full' }, 503);
-  }
   const name = filename(url.searchParams.get('name')), key = random(), check = onlyOurs();
   try {
     await env.FILES.put(key, whole.pipeThrough(check.stream).pipeThrough(sized(length)), { httpMetadata: { contentType: 'model/3mf', contentDisposition: `attachment; filename="${name}"` } });
@@ -121,23 +108,6 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
     return check.refused() ? answer({ error: 'not a 3MF from the page' }, 415) : answer({ error: 'wrong length' }, 400);
   }
   return answer({ url: `${url.origin}/f/${key}/${name}` }, 201);
-}
-
-/**
- * How many bytes the files whose links still work add up to. Lists the bucket a page of 1000 at a time.
- *
- * @param env - The bindings.
- * @returns The total, or `Infinity` when the bucket holds more than `PAGES` pages.
- */
-async function kept(env: Env): Promise<number> {
-  let total = 0, cursor: string | undefined;
-  for (let page = 0; page < PAGES; page++) {
-    const list = await env.FILES.list({ cursor });
-    for (const o of list.objects) if (Date.now() - o.uploaded.getTime() <= KEEP_MS) total += o.size;
-    if (!list.truncated) return total;
-    cursor = list.cursor;
-  }
-  return Infinity;
 }
 
 /**
