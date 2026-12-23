@@ -961,8 +961,7 @@ class Run:
             return Val((b.data * a.data[..., None, :]).sum(-1), a.shape)
         if op in {"==", "!="}:
             x, y, shape = _pair(a, b)
-            same = np.equal(x, y)
-            same = same.all(tuple(range(-len(shape), 0))) if shape else same
+            same = np.asarray(np.equal(x, y).all(tuple(range(-len(shape), 0))))  # all over no axes changes nothing
             return Val(same if op == "==" else np.logical_not(same), ())
         if op in {"<", ">", "<=", ">="} or op == "^^":
             if a.shape or b.shape:

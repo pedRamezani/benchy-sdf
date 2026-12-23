@@ -319,3 +319,46 @@ export function shader(code: string, prefix: string): string {
   }
   return `${out}\n`;
 }
+
+/** A piece of code as the editor colours it. `bad` is a word the checks refuse. */
+export interface Lit { text: string; kind: 'comment' | 'define' | 'keyword' | 'type' | 'call' | 'number' | 'bad' | 'plain' }
+
+/** `code` in coloured pieces that join up to it again, unchecked, so it works while the code is half typed. */
+export function highlight(code: string): Lit[] {
+  const out: Lit[] = [];
+  for (const [text, comment, define, number, name] of code.matchAll(/(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|(^[ \t]*#[^\n]*)|((?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?[fF]?)|([A-Za-z_]\w*)|[^/#\w.]+|./gm)) {
+    const kind: Lit['kind'] = comment ? 'comment' : define ? 'define' : number ? 'number' : !name ? 'plain'
+      : TYPES.has(name) ? 'type' : KEYWORDS.has(name) ? 'keyword' : BUILTINS.has(name) ? 'call'
+      : UNSUPPORTED.has(name) || RESERVED.has(name) || name.startsWith('gl_') || name.includes('__') ? 'bad' : 'plain';
+    const prev = out.at(-1);
+    if (kind === 'plain' && prev?.kind === 'plain') prev.text += text;
+    else out.push({ text, kind });
+  }
+  return out;
+}
+
+/** A top-level `const` with a range after it, as in `const int SIDES = 6; // 3..12`, which the app shows as a slider. */
+export interface Knob { name: string; label: string; int: boolean; value: number; min: number; max: number; step: number; /** Where its value is in the code. */ at: number; length: number }
+
+const NUMBER = String.raw`-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
+const KNOB = new RegExp(String.raw`^(const[ \t]+(int|float)[ \t]+([A-Za-z_]\w*)[ \t]*=[ \t]*)(${NUMBER})[ \t]*;[ \t]*//[ \t]*(${NUMBER})[ \t]*\.\.[ \t]*(${NUMBER})[ \t]*$`, 'gm');
+
+/** The sliders `code` asks for, in order. A range that does not hold its value, or an int with a fraction, asks for none. */
+export function knobs(code: string): Knob[] {
+  const out: Knob[] = [];
+  for (const m of code.matchAll(KNOB)) {
+    const int = m[2] === 'int', value = Number(m[4]), min = Number(m[5]), max = Number(m[6]);
+    if (!(min < max) || value < min || value > max || (int && ![value, min, max].every(Number.isInteger))) continue;
+    const step = int ? 1 : 10 ** Math.floor(Math.log10((max - min) / 100));
+    const label = m[3].toLowerCase().replace(/_+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
+    out.push({ name: m[3], label, int, value, min, max, step, at: m.index + m[1].length, length: m[4].length });
+  }
+  return out;
+}
+
+/** `code` with the knob's value set. A float keeps its point, which GLSL needs to read it as one. */
+export function turn(code: string, knob: Knob, value: number): string {
+  let text = String(knob.int ? Math.round(value) : Number(value.toPrecision(6)));
+  if (!knob.int && !/[.eE]/.test(text)) text += '.0';
+  return code.slice(0, knob.at) + text + code.slice(knob.at + knob.length);
+}

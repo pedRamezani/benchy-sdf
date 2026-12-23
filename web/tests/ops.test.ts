@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
 import { guides, lockTo, opAt, places, put, settle, type Stance, stance, type Turn, turned, where } from '../src/lib/handles';
 import { type Axis, type Box, count, create, defined, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
-import { LIMIT, problem, shader } from '../src/lib/ops/glsl';
+import { highlight, knobs, LIMIT, problem, shader, turn } from '../src/lib/ops/glsl';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
 import { build, type Fixture } from './build';
@@ -302,4 +302,25 @@ test('a link cannot bring in GLSL the checks refuse', () => {
   const s = shape('glsl', {});
   const bad = encode({ model: 'original', source: { ...s, values: { ...s.values, code: 'uniform float t; float map(vec3 p) { return t; }' } }, ops: [] });
   expect(decode(bad).source.values.code).toBe(s.values.code);
+});
+
+test('GLSL is coloured in pieces that join up to the code again, half typed or not', () => {
+  for (const code of [SHAPES.glsl.params[0].value as string, 'float f(vec3 p) { /* open', '#define K 2\nuniform float t;']) {
+    expect(highlight(code).map((l) => l.text).join('')).toBe(code);
+  }
+  const kinds = Object.fromEntries(highlight('#define K 2\nfloat x = sin(1.5); // hi\nhalf y; while').filter((l) => l.kind !== 'plain').map((l) => [l.text.trim(), l.kind]));
+  expect(kinds).toEqual({ '#define K 2': 'define', float: 'type', sin: 'call', '1.5': 'number', '// hi': 'comment', half: 'bad', while: 'bad' });
+});
+
+test('a top-level const with a range gets a slider, which writes its number back into the code', () => {
+  const code = 'const int SIDES = 6; // 3..12\nconst float TWIST_RATE = .5;  //0..2\nconst float R = 1.;\nconst int BAD = 20; // 1..5\nconst int F = 2; // 0.5..4\n';
+  const found = knobs(code);
+  expect(found.map(({ name, label, int, value, min, max, step }) => ({ name, label, int, value, min, max, step }))).toEqual([
+    { name: 'SIDES', label: 'Sides', int: true, value: 6, min: 3, max: 12, step: 1 },
+    { name: 'TWIST_RATE', label: 'Twist rate', int: false, value: 0.5, min: 0, max: 2, step: 0.01 }
+  ]);
+  const turned = turn(turn(code, found[1], 1), found[0], 9.4);
+  expect(turned.split('\n').slice(0, 2)).toEqual(['const int SIDES = 9; // 3..12', 'const float TWIST_RATE = 1.0;  //0..2']);
+  expect(problem(turned + 'float map(vec3 p) { return length(p) - TWIST_RATE * float(SIDES); }')).toBeUndefined();
+  expect(knobs(SHAPES.glsl.params[0].value as string).map((k) => k.name)).toEqual(['R', 'HOLES']);
 });

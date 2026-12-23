@@ -114,7 +114,16 @@ Two rules keep a pasted function from hanging the GPU of someone who opens a lin
 
 Values that grow faster than the distance would let the preview step through the surface and the mesher drop parts. So `glsl` measures the steepest change between close pairs of random points in `bounds` and divides by it, its `slope`, as `implicit` does. The app measures the same way on the GPU when the code is applied or the size changes, shows the result under the code and prints it as `slope=`, so Python uses the same number. A spike narrower than the points' spacing can still slip through.
 
-In the app, **GLSL** has a box for the code, which changes the shape only when applied (Apply, or Ctrl or Cmd with Enter). Code the checks refuse, or that the GPU's compiler does not accept, keeps the last shape and says what is wrong and where. The code is printed above `shape = (` as `custom = glsl(...)`.
+In the app, choose **GLSL** and edit the code where the program prints it, between the quotes of `custom = glsl("""...""")`. It changes the shape only when applied (Apply, or Ctrl or Cmd with Enter). Code the checks refuse, or that the GPU's compiler does not accept, keeps the last shape and says what is wrong and where.
+
+A top-level `const` with a range in a comment after it gets a slider, which writes its number back into the code:
+
+```glsl
+const int SIDES = 6;     // 3..12
+const float TWIST = 0.5; // 0..2
+```
+
+Python reads the comment as a comment, so the same code runs there unchanged.
 
 ## Models
 

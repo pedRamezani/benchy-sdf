@@ -1,70 +1,70 @@
 [
- [
-  "float map(vec3 p) { return map(p); }",
-  "defined above"
- ],
- [
-  "float f = 1.; float map(vec3 p) { return f; }",
-  "must be const"
- ],
- [
-  "float map(vec3 p) { for (int i = 0; i < int(p.x); i++) {} return 1.; }",
-  "not p"
- ],
- [
-  "float map(vec3 p) { for (int i = 0; i < 4; i++) { i = 2; } return 1.; }",
-  "counter i"
- ],
- [
-  "float map(vec3 p) { while (true) {} return 1.; }",
-  "while"
- ],
- [
-  "uniform float t; float map(vec3 p) { return t; }",
-  "uniform"
- ],
- [
-  "float map(vec3 p) { return texture(p).x; }",
-  "texture"
- ],
- [
-  "void f(out float x) { x = 1.; } float map(vec3 p) { return 1.; }",
-  "out"
- ],
- [
-  "#include <x>\nfloat map(vec3 p) { return 1.; }",
-  "#define"
- ],
- [
-  "#define F(x) x\nfloat map(vec3 p) { return 1.; }",
-  "arguments"
- ],
- [
-  "float map(vec2 p) { return 1.; }",
-  "float map(vec3 p)"
- ],
- [
-  "float map(vec3 p) { return q; }",
-  "q is not defined"
- ],
- [
-  "float g() { return 1.; } const float K = g(); float map(vec3 p) { return K; }",
-  "cannot be called here"
- ],
- [
-  "float map(vec3 p) { return 1.; } float map(vec3 q) { return 2.; }",
-  "defined twice"
- ],
- [
-  "float map(vec3 p) { return 1.; ",
-  "never closed"
- ],
- [
-  "float map(vec3 p) { return p @ p; }",
-  "unexpected"
- ],
- [
-  "float map(vec3 p) { float half = 1.; return half; }",
-  "half is a word GLSL keeps"
- ]
+  [
+    "float map(vec3 p) { return map(p); }",
+    "defined above"
+  ],
+  [
+    "float f = 1.; float map(vec3 p) { return f; }",
+    "must be const"
+  ],
+  [
+    "float map(vec3 p) { for (int i = 0; i < int(p.x); i++) {} return 1.; }",
+    "not p"
+  ],
+  [
+    "float map(vec3 p) { for (int i = 0; i < 4; i++) { i = 2; } return 1.; }",
+    "counter i"
+  ],
+  [
+    "float map(vec3 p) { while (true) {} return 1.; }",
+    "while"
+  ],
+  [
+    "uniform float t; float map(vec3 p) { return t; }",
+    "uniform"
+  ],
+  [
+    "float map(vec3 p) { return texture(p).x; }",
+    "texture"
+  ],
+  [
+    "void f(out float x) { x = 1.; } float map(vec3 p) { return 1.; }",
+    "out"
+  ],
+  [
+    "#include <x>\nfloat map(vec3 p) { return 1.; }",
+    "#define"
+  ],
+  [
+    "#define F(x) x\nfloat map(vec3 p) { return 1.; }",
+    "arguments"
+  ],
+  [
+    "float map(vec2 p) { return 1.; }",
+    "float map(vec3 p)"
+  ],
+  [
+    "float map(vec3 p) { return q; }",
+    "q is not defined"
+  ],
+  [
+    "float g() { return 1.; } const float K = g(); float map(vec3 p) { return K; }",
+    "cannot be called here"
+  ],
+  [
+    "float map(vec3 p) { return 1.; } float map(vec3 q) { return 2.; }",
+    "defined twice"
+  ],
+  [
+    "float map(vec3 p) { return 1.; ",
+    "never closed"
+  ],
+  [
+    "float map(vec3 p) { return p @ p; }",
+    "unexpected"
+  ],
+  [
+    "float map(vec3 p) { float half = 1.; return half; }",
+    "half is a word GLSL keeps"
+  ]
 ]

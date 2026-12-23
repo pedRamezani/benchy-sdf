@@ -20,25 +20,28 @@ export const comma = (p: Plan) => p.stages.reduce((last, s, i) => (s.op.on ? i :
  * The shapes printed once above `shape = (` and called by name there (see `named`): their lines, and the name of each by
  * the slot of its pipe. The same call twice is one name; two calls that want one name are told apart by a number.
  */
-export function definitions(p: Plan): { lines: string[]; names: Map<number, string> } {
-  const lines: string[] = [], names = new Map<number, string>(), calls = new Map<string, string>();
+/** A shape defined above `shape = (` and called by name, with the sources it stands for. */
+export interface Definition { name: string; line: string; sources: Source[] }
+
+export function definitions(p: Plan): { lines: string[]; names: Map<number, string>; defs: Definition[] } {
+  const defs: Definition[] = [], names = new Map<number, string>();
   const visit = (p: Plan) => {
     const def = p.source.id !== 'model' ? SHAPES[p.source.id] : undefined;
     if (def?.named) {
       const call = def.python(p.source.values), want = def.named(p.source.values);
-      let name = [...calls].find(([, c]) => c === call)?.[0];
-      if (name === undefined) {
-        name = want;
-        for (let i = 2; calls.has(name); i++) name = `${want}_${i}`;
-        calls.set(name, call);
-        lines.push(`${name} = ${call}`);
+      let found = defs.find((d) => d.line.slice(d.name.length + 3) === call);
+      if (!found) {
+        let name = want;
+        for (let i = 2; defs.some((d) => d.name === name); i++) name = `${want}_${i}`;
+        defs.push(found = { name, line: `${name} = ${call}`, sources: [] });
       }
-      names.set(p.slot, name);
+      found.sources.push(p.given);
+      names.set(p.slot, found.name);
     }
     for (const s of p.stages) if (s.other) visit(s.other);
   };
   visit(p);
-  return { lines, names };
+  return { lines: defs.map((d) => d.line), names, defs };
 }
 
 export function print(p: Plan, model: Model, file: string | undefined, wrap: number, nested: boolean, names = new Map<number, string>()): string[] {

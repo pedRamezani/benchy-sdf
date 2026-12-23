@@ -29,7 +29,7 @@ export const MODEL: Source = { id: 'model', values: {} };
 
 /** One operation in place: its number among the uniforms, the box around the shape before and after it. */
 export interface Stage { op: Op; slot: number; before: Box; after: Box; other?: Plan; /** Which inputs (the shape, the second one) are not in mm although this operation reads them so. */ rough: [boolean, boolean] }
-export interface Plan { /** With values that fit together. */ source: Source; slot: number; start: Box; stages: Stage[]; box: Box; /** Whether the values are smaller than mm in the end. */ distorted: boolean }
+export interface Plan { /** With values that fit together. */ source: Source; /** The pipe's own source, to edit. */ given: Source; slot: number; start: Box; stages: Stage[]; box: Box; /** Whether the values are smaller than mm in the end. */ distorted: boolean }
 
 /** The same pipe with one operation switched off, wherever it is nested. */
 export const without = (pipe: Pipe, off: Op): Pipe => ({ ...pipe, ops: pipe.ops.map((op) => (op === off ? { ...op, on: false } : op.other ? { ...op, other: without(op.other, off) } : op)) });
@@ -38,7 +38,8 @@ export const without = (pipe: Pipe, off: Op): Pipe => ({ ...pipe, ops: pipe.ops.
 export const measures = ({ id, values }: Op): boolean => { const { needsDistance: n } = OPS[id]; return typeof n === 'function' ? n(values) : !!n; };
 
 /** Walks a pipe and everything nested in it once. `base` is the box of the measured model. Switched-off operations change nothing. */
-export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { slot: 0 }): Plan {
+export function plan(base: Box, { source: given, ops }: Pipe, next = { slot: 0 }): Plan {
+  const { id, values } = given;
   const source = { id, values: entry(SHAPES, id)?.fit?.(values) ?? values }, slot = next.slot++, start = source.id === 'model' ? base : SHAPES[source.id].box(source.values);
   let box = start, dirty = !!entry(SHAPES, source.id)?.distorts;
   const stages = ops.map((op): Stage => {
@@ -51,5 +52,5 @@ export function plan(base: Box, { source: { id, values }, ops }: Pipe, next = { 
     box = def.box ? def.box(before, op.values, other?.box ?? before) : map ? warp(before, map) : before;
     return { op, slot, before, after: box, other, rough };
   });
-  return { source, slot, start, stages, box, distorted: dirty };
+  return { source, given, slot, start, stages, box, distorted: dirty };
 }

@@ -1,6 +1,5 @@
 <script lang="ts" module>
   import type { Model, Op, Pipe, Source } from '../lib/ops';
-  import type { Checked } from '../lib/own';
   /** What all levels of nesting share. */
   export interface Desk {
     open: Op | Source | undefined; adding: Pipe | undefined; model: Model;
@@ -8,8 +7,6 @@
     /** What the sources defined above `shape = (` are called, by slot. */
     readonly names: Map<number, string>;
     remember: () => void; onopen: (f: File) => void; onclose: () => void;
-    /** Checks a shape's own GLSL on the GPU; missing while it starts. */
-    readonly check?: (code: string, size: number) => Checked;
   }
 </script>
 
@@ -19,7 +16,6 @@
   import { dragHint } from '../lib/handles';
   import { heat, hot } from '../lib/hot.svelte';
   import Code from './Code.svelte';
-  import CodeField from './CodeField.svelte';
   import Control from './Control.svelte';
   import Icon from './Icon.svelte';
   import Select from './Select.svelte';
@@ -107,12 +103,9 @@
     {/if}
     {#if desk.open === pipe.source && SHAPES[pipe.source.id]}
       <div class="controls" {...edits}>
-        {#each params(pipe.source.id, desk.unit).filter((p) => !isNumber(p) || !p.when || p.when(pipe.source.values)) as param (param.key)}
-          {#if isText(param)}
-            <CodeField {param} value={String(pipe.source.values[param.key])} size={Number(pipe.source.values.size)} slope={Number(pipe.source.values.slope)} id="{uid}-{param.key}" check={desk.check} remember={desk.remember} onset={(v) => Object.assign(pipe.source.values, v)} />
-          {:else}
-            <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
-          {/if}
+        {#if params(pipe.source.id, desk.unit).some(isText)}<p class="hint">Its code is in the definition of {desk.names.get(plan.slot)} above, where you can edit it.</p>{/if}
+        {#each params(pipe.source.id, desk.unit).filter((p) => !isText(p) && (!isNumber(p) || !p.when || p.when(pipe.source.values))) as param (param.key)}
+          <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
         {/each}
       </div>
     {/if}

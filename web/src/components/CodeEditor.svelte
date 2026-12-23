@@ -1,0 +1,128 @@
+<script lang="ts">
+  import { type Definition, quoted, type Values } from '../lib/ops';
+  import { num } from '../lib/ops/util';
+  import { highlight, knobs, type Lit, turn } from '../lib/ops/glsl';
+  import type { Checked } from '../lib/own';
+  import Code from './Code.svelte';
+  import Control from './Control.svelte';
+
+  /**
+   * The definition of a shape of your own, as the program prints it, with its GLSL open for editing between the quotes.
+   * The code changes the shape only when applied and only if it checks out, so a half-typed line never breaks the
+   * preview. Applying measures the slope too, and so does a new size. Every source it stands for changes with it.
+   */
+  let { def, check, remember }: { def: Definition; /** Missing while the GPU starts. */ check?: (code: string, size: number) => Checked; remember: () => void } = $props();
+
+  const uid = $props.id();
+  const values = $derived(def.sources[0].values);
+  const value = $derived(String(values.code)), size = $derived(Number(values.size)), slope = $derived(Number(values.slope));
+  const around = $derived(quoted(def.line) ?? [def.line, '']);
+  const set = (v: Values) => { for (const s of def.sources) Object.assign(s.values, v); };
+
+  let draft = $state(''), error = $state<string>(), shown = '', leaving = false;
+  // Undo, a link or another shape puts new code in: the box follows.
+  $effect.pre(() => { if (value !== shown) { draft = shown = value; error = undefined; } });
+  // The box it is measured in grew or shrank: measure again, without a step of its own to undo.
+  let measured = '';
+  $effect(() => {
+    const key = `${size} ${value}`;
+    if (!check || key === measured) return;
+    measured = key;
+    const got = check(value, size);
+    if ('slope' in got && got.slope !== slope) set({ slope: got.slope });
+  });
+
+  /** Checks the draft and, if it holds, makes it the shape. A slider remembers its own step before it moves. */
+  function apply(remembering = true) {
+    if (!check) { error = 'The preview is still starting.'; return; }
+    const got = check(draft, size);
+    if ('error' in got) { error = got.error; return; }
+    error = undefined;
+    if (draft === value && got.slope === slope) return;
+    if (remembering) remember();
+    shown = draft;
+    measured = `${size} ${draft}`;
+    set({ code: draft, slope: got.slope });
+  }
+
+  // Sliders: each one writes its number into the code, so the code stays the whole story.
+  const sliders = $derived(knobs(draft));
+  let queued = false;
+  function slide(i: number, v: number) {
+    draft = turn(draft, sliders[i], v);
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; apply(false); }); // a drag measures once a frame, not on every step
+  }
+
+  /** The code in lines of coloured pieces, so the line the GPU complains about can be marked. */
+  const lines = $derived.by(() => {
+    const out: Lit[][] = [[]];
+    for (const lit of highlight(draft)) {
+      lit.text.split('\n').forEach((text, i) => { if (i) out.push([]); if (text) out.at(-1)!.push({ text, kind: lit.kind }); });
+    }
+    return out;
+  });
+  const wrong = $derived(Number(/^line (\d+)/.exec(error ?? '')?.[1] ?? 0));
+
+  /** Ctrl or Cmd and Enter applies. Tab indents; after Escape it moves on, as everywhere else. */
+  function keys(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); apply(); }
+    else if (e.key === 'Tab' && !leaving && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      // As typed, so the browser's own undo keeps it: nothing newer can do that yet.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      if (!document.execCommand('insertText', false, '  ')) {
+        e.currentTarget.setRangeText('  ', e.currentTarget.selectionStart, e.currentTarget.selectionEnd, 'end');
+        draft = e.currentTarget.value;
+      }
+    }
+    leaving = e.key === 'Escape';
+  }
+</script>
+
+<div class="def">
+  <Code text={around[0]} />
+  <div class="editor">
+    <pre aria-hidden="true">{#each lines as line, i (i)}<span class:wrong={i + 1 === wrong}>{#each line as lit, j (j)}<span class={lit.kind}>{lit.text}</span>{/each}{i < lines.length - 1 ? '\n' : ' '}</span>{/each}</pre>
+    <textarea id="{uid}-code" name="{uid}-code" aria-label="GLSL of {def.name}" spellcheck="false" autocapitalize="off" autocomplete="off" bind:value={draft} onkeydown={keys} aria-describedby="{uid}-note {uid}-keys" aria-invalid={error !== undefined}></textarea>
+  </div>
+  <Code text={around[1]} />
+  <p id="{uid}-keys" class="visually-hidden">Control or Command and Enter applies the code. Tab indents; press Escape, then Tab, to move on.</p>
+  {#if sliders.length}
+    <div class="sliders" onpointerdowncapture={remember} onkeydowncapture={(e) => { if (!e.repeat && e.key.length > 1 && e.key !== 'Tab' && e.key !== 'Shift') remember(); }}>
+      {#each sliders as k, i (k.name)}
+        <Control param={num(k.name, k.label, k.min, k.max, k.step, k.value, '')} value={k.value} id="{uid}-{k.name}" {remember} onchange={(v) => slide(i, Number(v))} />
+      {/each}
+    </div>
+  {/if}
+  <div class="row" hidden={!error && draft === value}>
+    {#if !error}<button type="button" class="btn" onclick={() => apply()} aria-keyshortcuts="Control+Enter Meta+Enter">Apply</button>{/if}
+    <p id="{uid}-note" class="note" class:error role={error ? 'alert' : undefined}>{error ?? 'Not applied yet. Ctrl+Enter applies it too.'}</p>
+  </div>
+</div>
+
+<style>
+  .def { display: grid; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-md); color: var(--color-muted); --code-value: currentColor; }
+  /* The coloured code and the textarea lie on top of each other and grow together, so the program scrolls, not the box. */
+  .editor { display: grid; margin-block: var(--space-2xs); }
+  pre, textarea { grid-area: 1 / 1; margin: 0; padding: var(--space-xs) var(--space-sm); border: 1px solid transparent; border-radius: var(--radius-card); font: var(--text-sm)/1.5 var(--font-code); tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre { background: var(--color-paper); color: var(--color-ink); }
+  textarea { box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; resize: none; border-color: var(--color-muted); background: transparent; color: transparent; caret-color: var(--color-ink); }
+  textarea::selection { background: color-mix(in oklch, var(--color-accent) 30%, transparent); color: transparent; }
+  textarea:hover { border-color: var(--color-ink); }
+  textarea[aria-invalid='true'] { border-color: var(--color-error); }
+  .comment { color: var(--color-muted); font-style: italic; }
+  .define, .keyword { color: var(--color-accent); }
+  .type { color: var(--color-ink-2); font-weight: 600; }
+  .call { color: var(--color-ink-2); }
+  .number { color: var(--color-code-value); }
+  .bad { color: var(--color-error); text-decoration: underline wavy; text-underline-offset: 3px; }
+  .wrong { background: color-mix(in oklch, var(--color-error) 18%, transparent); }
+  .sliders { display: grid; gap: var(--space-2xs); margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--color-ink-2); }
+  .row { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-2xs); font-size: var(--text-sm); }
+  .row[hidden] { display: none; }
+  .note { margin: 0; color: var(--color-muted); }
+  .note.error { color: var(--color-error); }
+  @media (pointer: coarse) { pre, textarea { font-size: var(--text-md); } .btn { min-height: 44px; } }
+</style>

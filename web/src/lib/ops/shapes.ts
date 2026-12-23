@@ -7,7 +7,9 @@ import { AXES, type Axis, entry, num, pick, shape, text, tidy } from './util';
 
 /** The code a GLSL shape starts with. */
 const OWN = `// map(p) is the distance from p to the surface in mm, negative inside.
-const float R = 1.5;
+// A const with a range after it gets a slider.
+const float R = 1.5; // 0..4
+const int HOLES = 3; // 1..5
 
 float roundBox(vec3 p, vec3 size, float r) {
   vec3 q = abs(p) - size + r;
@@ -16,8 +18,9 @@ float roundBox(vec3 p, vec3 size, float r) {
 
 float map(vec3 p) {
   float d = roundBox(p, vec3(12, 8, 5), R);
-  for (int i = -1; i <= 1; i++) {
-    d = max(d, 3. - length(p.xy - vec2(float(i) * 7., 0)));
+  for (int i = 0; i < HOLES; i++) {
+    float x = (float(i) - float(HOLES - 1) * .5) * 4.;
+    d = max(d, 2. - length(p.xy - vec2(x, 0)));
   }
   return d;
 }
@@ -244,4 +247,10 @@ export const SHAPES: Record<string, ShapeDef> = {
 };
 
 /** Code as a Python string over several lines. The backslash after the opening quotes keeps its lines numbered as in the app. */
-const pythonText = (code: string) => `"""\\\n${code.replace(/\\/g, '\\\\').replace(/"""/g, '\\"\\"\\"').replace(/\n*$/, '')}\n"""`;
+export const pythonText = (code: string) => `"""\\\n${code.replace(/\\/g, '\\\\').replace(/"""/g, '\\"\\"\\"').replace(/\n*$/, '')}\n"""`;
+
+/** A definition printed with pythonText, split around its code: the text before it and the text after. */
+export function quoted(line: string): [string, string] | undefined {
+  const open = line.indexOf('"""\\\n'), close = line.lastIndexOf('\n"""');
+  return open < 0 || close < open ? undefined : [line.slice(0, open + 4), line.slice(close + 1)];
+}
