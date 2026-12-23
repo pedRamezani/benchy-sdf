@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 AXES = {"x": 0, "y": 1, "z": 2}
 Axis = Literal["x", "y", "z"]
 Side = Literal["above", "below"]
+Lattice = Literal["gyroid", "schwarz_p", "diamond", "neovius", "iwp", "fischer_koch_s", "frd", "split_p", "fcc"]
 Ease = Literal["linear", "smooth"] | Callable[[np.ndarray], np.ndarray]
 EASE: dict[str, Callable[[np.ndarray], np.ndarray]] = {"linear": lambda t: t, "smooth": lambda t: t * t * (3 - 2 * t)}
 Fn: TypeAlias = Callable[[np.ndarray], np.ndarray]

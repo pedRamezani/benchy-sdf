@@ -40,7 +40,7 @@ print(b.mass())  # 15.546 cm³, 19.28 g, centre of mass at (1.38, -0.00, 13.52) 
 
 - **Exact distances**, also after stretching, twisting, bending and following a path
 - **Shapes to combine:** box, box frame, sphere, sector, cylinder, capsule, cone, round cone, prism, pyramid, the four regular solids beyond the cube, torus (or an arc of one) and chain link, or any equation, with smooth unions and cuts
-- **Infill and shells:** gyroid lattices, hollowing, offsets and rounded edges
+- **Infill and shells:** gyroid and seven other triply periodic sheets, rod lattices with rounded nodes, hollowing, offsets and rounded edges
 - **Your own STL**, with small holes closed, or wrapped in a thin skin if it is open
 - **Weight and balance:** volume, mass, centre of mass and inertia
 - **Print-ready files:** closed 3MF or STL in mm

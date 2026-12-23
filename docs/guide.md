@@ -33,6 +33,20 @@ b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your o
 | Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
 | Cut and fold | cut, elongate, symmetrize | same |
 
+### Lattices
+
+`lattice` replaces the inside with a structure that repeats every `cell` mm. `wall` is how thick it is and `skin` keeps that much solid wall behind the surface.
+
+```python
+b.lattice(cell=8, wall=1, skin=1)  # a gyroid sheet
+b.lattice(cell=10, wall=1, skin=1, kind="schwarz_p")  # another triply periodic surface
+b.lattice(cell=8, wall=0.4, skin=1, kind="fcc", smooth=0.6)  # 0.4 mm rods with rounded nodes
+```
+
+The sheets are walls around a triply periodic surface: `"gyroid"`, `"schwarz_p"`, `"diamond"`, `"neovius"`, `"iwp"` (I-WP), `"fischer_koch_s"`, `"frd"` (F-RD) and `"split_p"`, the same equations as in the Equation list. Each one's value divided by the length of its gradient, written out by hand, is close to the distance to the surface, so the walls come out nearly even: on an 8 mm cell with 1 mm walls, gyroid, Schwarz P and Diamond stay within 10 % of `wall`; Neovius and F-RD, whose surfaces curve tightly in places, thin to about 0.7 of it there. That estimate gets steeper away from the surface, so it is held a little beyond the wall and divided by its steepest slope there, a fit for each surface that `tests/test_fields.py` checks. Thick walls make that slope larger, most for Neovius and F-RD, which makes the preview slower; a sheet is at most about a third of `cell` thick. Split P, Fischer–Koch S and F-RD have finer detail per cell than the gyroid, so give them a larger `cell` for the same printable wall. Lidinoid is left out, as its surface nearly pinches.
+
+`kind="fcc"` is the face-centred cubic lattice: rods `wall` mm across along both diagonals of every face of the cubes. Without `smooth` the rods meet in sharp corners and the distance to them is exact. `smooth=` (mm) joins them with the same soft minimum as `union(smooth=)`, so a fillet about that wide grows where rods meet each other or the skin, and nowhere else. That makes the nodes stronger, and 0.4 mm rods with `smooth=0.6` still mesh into one closed solid. A soft minimum mixes the slopes of the rods it joins, so it never gets steeper than 1 and stays a safe bound for meshing and the preview's ray steps; `tests/test_fields.py` measures that. On a sheet, `smooth` rounds only the joint with the skin. In the app this is **Lattice**, with **Kind** and **Round joints**.
+
 ## Weight and balance
 
 ```python
