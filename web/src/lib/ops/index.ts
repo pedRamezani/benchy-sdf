@@ -11,4 +11,4 @@ export type { Model } from './models';
 export { SHAPES, quoted } from './shapes';
 export { GROUPS, MAX_OPS, MAX_SLOTS, count, shape, moved, create, MODEL, measures, plan, without } from './pipe';
 export type { Stage, Plan } from './pipe';
-export { source, stem, head, closing, comma, definitions, defined, lines, imports, python, type Definition } from './python';
+export { source, stem, fileName, head, closing, comma, definitions, defined, lines, imports, python, type Definition } from './python';

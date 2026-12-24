@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { tokens } from '../src/lib/code';
 import { guides, lockTo, opAt, places, put, settle, type Stance, stance, type Turn, turned, where } from '../src/lib/handles';
-import { type Axis, type Box, count, create, defined, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
+import { type Axis, type Box, count, create, defined, fileName, lines, MAX_OPS, MODEL, modelWith, type Op, OPS, type Pipe, plan, python, shape, SHAPES, type Vec3 } from '../src/lib/ops';
+import { expression, pythonOf } from '../src/lib/ops/expression';
 import { highlight, knobs, LIMIT, problem, shader, turn } from '../src/lib/ops/glsl';
 import { field, uniforms } from '../src/lib/shader';
 import { decode, encode, EXAMPLES } from '../src/lib/share';
@@ -332,4 +333,33 @@ test('a #define of a number with a range gets a slider too, an int unless its nu
   const turned = turn(turn(code, found[1], 2), found[0], 4);
   expect(turned.split('\n').slice(0, 2)).toEqual(['#define N 4 // 3..12', '  # define TWIST 2.0 // 0..2']);
   expect(problem(turned.split('\n').slice(0, 2).join('\n') + '\nfloat map(vec3 p) { return length(p) - TWIST * float(N); }')).toBeUndefined();
+});
+
+test('an equation of your own reads as Python and as GLSL alike, and refuses what the two read differently', () => {
+  expect(expression('-x**2 + 2*y - np.sin(pi * z) / 3')).toBe('-((x * x)) + 2. * y - sin(3.14159265358979 * z) / 3.');
+  expect(expression('(x**2 + y**2 + z**2 + 3)**2 - 16 * (x**2 + y**2)')).toContain('((x * x) + (y * y) + (z * z) + 3.) * ((x * x)');
+  expect(expression('- -x')).toBe('-(-(x))'); // never --, which GLSL reads as one step down
+  expect(pythonOf('sin(x) + np.cos(y) * pi')).toBe('np.sin(x) + np.cos(y) * np.pi');
+  for (const [bad, says] of [['min(x, y)', 'unknown name'], ['x**0.5', 'whole number'], ['x ** y', 'whole number'], ['(x + 1', "expected ')'"], ['x y', "unexpected 'y'"], ['p.x', "unknown name 'p'"], ['', 'empty'], ['__import__("os")', 'unknown name']]) {
+    expect(() => expression(bad)).toThrow(says);
+  }
+  // The listed equations go through the same translator.
+  for (const kind of (SHAPES.implicit.params[0] as { options: readonly string[] }).options) if (kind !== 'custom') expect(field(plan(base, { source: shape('implicit', { equation: kind }), ops: [] })).source).toContain('f[i] = ');
+});
+
+test('editing a listed equation makes it your own, with its scale in mm and its level written in', () => {
+  const edit = SHAPES.implicit.edit!, values = shape('implicit', { equation: 'cassini', level: 0, scale: 4 }).values;
+  const text = edit.shown(values);
+  expect(text.startsWith('((x - 1)**2')).toBe(true);
+  const own = { ...values, ...edit.set(values, text), slope: 1.5 };
+  expect(own).toMatchObject({ equation: 'custom', scale: 6 });
+  expect(SHAPES.implicit.python(own)).toBe(`implicit(lambda x, y, z: ${text}, 15, scale=6, slope=1.5)`);
+  const line = `surface = ${SHAPES.implicit.python(own)}`;
+  expect(edit.around(line, text)).toEqual(['surface = implicit(lambda x, y, z: ', ', 15, scale=6, slope=1.5)']);
+});
+
+test('a typed file name is made safe, and Python saves under it', () => {
+  expect(fileName('  my/boat:v2?.3mf ')).toBe('myboatv2');
+  expect(fileName('a\u0000b.STL')).toBe('ab');
+  expect(python(base, { source: shape('sphere', {}), ops: [] }, 'original', undefined, 0, 'ball').trimEnd().split('\n').at(-1)).toBe('shape.save("ball.3mf")');
 });

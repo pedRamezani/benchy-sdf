@@ -89,6 +89,8 @@ implicit(gyroid, 15, scale=2).intersect(sphere(14)).shell(1).save("gyroid.3mf")
 
 In the app, **Equation** offers the surfaces in `web/src/lib/ops/equations.json`: closed ones (Goursat’s tangle cube, Cassini’s oval, orthocircles, the decocube) and lattices that repeat (gyroid, Schwarz P, diamond, Neovius, I-WP, Lidinoid, Fischer–Koch S, F-RD, split P). Each has a level from -1 to 1. The code names the surface above `shape = (`, for example `gyroid = implicit(...)`, with the clamp and slope that `tests/test_shapes.py` checks for every level. Where the cube cuts the surface, the view hatches the face.
 
+To try an equation of your own, edit the one after `lambda x, y, z:` where the program prints it, and press Enter; the list then says **Your own**. It must read the same in Python and in the shader, so it may use `x`, `y`, `z`, numbers, `+ - * /`, whole powers with `**` (up to 12), parentheses, `pi` and the functions `sin cos tan sinh cosh tanh exp log sqrt abs floor ceil sign`, with or without `np.` in front. Its slope is measured as `implicit` measures it, at random points where the values are not clamped, and printed as `slope=`; the clamp is `implicit`'s default.
+
 In the viewer these are **Add a shape**, **Subtract a shape** and **Keep the overlap**. The second shape can be any of these, or the boat or your STL again. One STL can be open at a time.
 
 ### Shapes from GLSL

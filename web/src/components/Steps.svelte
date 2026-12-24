@@ -103,7 +103,7 @@
     {/if}
     {#if desk.open === pipe.source && SHAPES[pipe.source.id]}
       <div class="controls" {...edits}>
-        {#if params(pipe.source.id, desk.unit).some(isText)}<p class="hint">Its code is in the definition of {desk.names.get(plan.slot)} above, where you can edit it.</p>{/if}
+        {#if SHAPES[pipe.source.id].edit}<p class="hint">Its {SHAPES[pipe.source.id].edit?.what} is in the definition of {desk.names.get(plan.slot)} above, where you can edit it.</p>{/if}
         {#each params(pipe.source.id, desk.unit).filter((p) => !isText(p) && (!isNumber(p) || !p.when || p.when(pipe.source.values))) as param (param.key)}
           <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
         {/each}

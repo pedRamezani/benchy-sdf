@@ -3,6 +3,7 @@ import { type Box, type NumberParam, type ShapeDef, type Values, type ValuesOf, 
 import equations from './equations.json' with { type: 'json' };
 import { solid, solidGlsl } from './solids';
 import { GlslError, problem, shader } from './glsl';
+import { expression, pythonOf, wrongExpression } from './expression';
 import { AXES, type Axis, entry, num, pick, shape, text, tidy } from './util';
 
 /** The code a GLSL shape starts with. */
@@ -54,22 +55,12 @@ const equation = (key: string) => entry(EQUATIONS, key) ?? EQUATIONS[KINDS[0]];
 /** A constant added at the end of an equation, or nothing for 0. */
 const plus = (c: number) => (c > 0 ? ` + ${c}` : c < 0 ? ` - ${-c}` : '');
 const constant = (e: { base: number; k: number }, level: number) => tidy(e.base - e.k * level);
-/** The expression as Python, with NumPy's functions. */
-export const pythonOf = (expr: string) => expr.replace(/\b(sin|cos)\(/g, 'np.$1(');
-/** The expression as GLSL: powers multiplied out, whole numbers as floats. */
-export function glslOf(expr: string): string {
-  let out = expr;
-  for (let at = out.indexOf('**'); at >= 0; at = out.indexOf('**')) {
-    const n = /^\d+/.exec(out.slice(at + 2))![0];
-    let from = at;
-    if (out[at - 1] === ')') for (let depth = 0; from-- > 0;) { depth += out[from] === ')' ? 1 : out[from] === '(' ? -1 : 0; if (!depth) break; }
-    else while (from > 0 && /[\w.]/.test(out[from - 1])) from--;
-    while (from > 0 && /\w/.test(out[from - 1])) from--; // a function the parentheses belong to
-    const base = `(${out.slice(from, at)})`;
-    out = `${out.slice(0, from)}(${Array<string>(Number(n)).fill(base).join(' * ')})${out.slice(at + 2 + n.length)}`;
-  }
-  return out.replace(/(?<![\w.])(\d+)(?![\w.])/g, '$1.');
-}
+/** An expression as GLSL, or one that draws nothing if it is wrong, so a bad link cannot break the shader. */
+const glslOf = (expr: string) => { try { return expression(expr); } catch (e) { if (e instanceof GlslError) return '1.'; throw e; } };
+/** The equation an Equation of your own starts with: a torus, 2 wide around its axis and 1 thick. */
+const OWN_EQUATION = '(x**2 + y**2 + z**2 + 3)**2 - 16 * (x**2 + y**2)';
+/** How far from its surface, in its own units, an equation of your own is held, as implicit() in Python. */
+const OWN_CLAMP = 0.2;
 
 /** Shapes with a formula, all centred on the origin: operations do the placing. Each is also a function in src/benchysdf/shapes.py. */
 export const SHAPES: Record<string, ShapeDef> = {
@@ -208,22 +199,42 @@ export const SHAPES: Record<string, ShapeDef> = {
   // section. The equation is part of the text, so choosing another one recompiles the shader.
   implicit: shape({
     label: 'Equation',
-    params: [pick('equation', 'Equation', KINDS, KINDS[0], Object.fromEntries(KINDS.map((k) => [k, EQUATIONS[k].name]))), num('scale', 'Scale', 0.5, 20, 0.1, 3), num('level', 'Level', -1, 1, 0.05, 0, ''), num('size', 'Size', 2, 120, 1, 30)],
+    params: [
+      pick('equation', 'Equation', [...KINDS, 'custom'], KINDS[0], { ...Object.fromEntries(KINDS.map((k) => [k, EQUATIONS[k].name])), custom: 'Your own' }),
+      num('scale', 'Scale', 0.5, 20, 0.1, 3), { ...num('level', 'Level', -1, 1, 0.05, 0, ''), when: (v: Values) => v.equation !== 'custom' }, num('size', 'Size', 2, 120, 1, 30),
+      text('expr', 'Equation', OWN_EQUATION, wrongExpression), { ...num('slope', 'Slope', 1, 1000, 0.01, 1, ''), when: () => false }
+    ],
     python: (v) => {
+      if (v.equation === 'custom') return `implicit(lambda x, y, z: ${pythonOf(v.expr)}, ${tidy(v.size / 2)}, scale=${tidy(v.scale)}, slope=${v.slope})`;
       const e = equation(v.equation);
       return `implicit(lambda x, y, z: ${pythonOf(e.expr)}${plus(constant(e, v.level))}, ${tidy(v.size / 2)}, scale=${tidy(v.scale * e.unit)}, clamp=${e.clamp}, slope=${e.slope})`;
     },
-    uniforms: (v) => { const e = equation(v.equation); return [tidy(v.scale * e.unit), constant(e, v.level), v.size / 2, e.clamp * tidy(v.scale * e.unit), e.slope]; },
+    uniforms: (v) => {
+      if (v.equation === 'custom') return [tidy(v.scale), 0, v.size / 2, OWN_CLAMP * tidy(v.scale), v.slope];
+      const e = equation(v.equation);
+      return [tidy(v.scale * e.unit), constant(e, v.level), v.size / 2, e.clamp * tidy(v.scale * e.unit), e.slope];
+    },
     glsl: (u, v) => `const vec3 O[7] = vec3[7](vec3(0), vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
       float f[7];
-      for (int i = 0; i < 7; i++) { vec3 q = p / ${u(0)} + O[i] * 1e-3; float x = q.x, y = q.y, z = q.z; f[i] = ${glslOf(equation(v.equation).expr)} + ${u(1)}; }
+      for (int i = 0; i < 7; i++) { vec3 q = p / ${u(0)} + O[i] * 1e-3; float x = q.x, y = q.y, z = q.z; f[i] = ${glslOf(v.equation === 'custom' ? v.expr : equation(v.equation).expr)} + ${u(1)}; }
       float d = clamp(f[0] * ${u(0)} / max(length(vec3(f[1] - f[2], f[3] - f[4], f[5] - f[6]) / 2e-3), 1e-30), -${u(3)}, ${u(3)});
       vec3 b = abs(p) - ${u(2)}; float c = length(max(b, 0.)) + min(max(b.x, max(b.y, b.z)), 0.), v = max(d, c) / ${u(4)};
       if (c > d) cut = min(cut, abs(v));
       return v;`,
     box: (v) => about([v.size / 2, v.size / 2, v.size / 2]),
     distorts: true,
-    named: (v) => v.equation.replace(/[^a-z0-9]+/g, '_')
+    named: (v) => (v.equation === 'custom' ? 'surface' : v.equation.replace(/[^a-z0-9]+/g, '_')),
+    // Editing one from the list makes it your own, with the same scale in mm and its level written into the equation.
+    edit: {
+      what: 'equation',
+      shown: (v) => (v.equation === 'custom' ? pythonOf(v.expr) : `${pythonOf(equation(v.equation).expr)}${plus(constant(equation(v.equation), v.level))}`),
+      around: (line, shown) => { const at = line.indexOf('lambda x, y, z: ') + 16; return [line.slice(0, at), line.slice(at + shown.length)]; },
+      set: (v, text) => ({ equation: 'custom', expr: text.trim().replace(/\bnp\./g, ''), scale: v.equation === 'custom' ? v.scale : Math.min(20, Math.max(0.5, tidy(v.scale * equation(v.equation).unit))) }),
+      check: wrongExpression,
+      measured: (v) => v.equation === 'custom',
+      line: true,
+      reach: (v) => OWN_CLAMP * tidy(v.scale)
+    }
   }),
   glsl: shape({
     label: 'GLSL',
@@ -242,7 +253,8 @@ export const SHAPES: Record<string, ShapeDef> = {
       return v;`,
     box: (v) => about([v.size / 2, v.size / 2, v.size / 2]),
     distorts: true,
-    named: () => 'custom'
+    named: () => 'custom',
+    edit: { what: 'code', shown: (v) => v.code, around: (line) => quoted(line) ?? [line, ''], set: (_, code) => ({ code }), check: problem, measured: () => true }
   })
 };
 

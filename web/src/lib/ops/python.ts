@@ -8,7 +8,8 @@ import { type Box, type Pipe, type Source } from './types';
 /** The first line of a pipe: one of the boats, a file of one's own, or a shape. */
 export const source = ({ id, values }: Source, model: Model, file?: string, wrap = 0, name?: string) =>
   name ?? (id !== 'model' ? SHAPES[id].python(values) : file === undefined ? start(model) : `load(${JSON.stringify(file)}${wrap ? `, wrap=${wrap}` : ''})`);
-export const stem = ({ id }: Source, file?: string) => (id !== 'model' ? id : file === undefined ? 'benchy' : `${file.replace(/\.stl$/i, '')}-sdf`);
+/** The name a result is saved as by default, without its extension. */
+export const stem = ({ id, values }: Source, file?: string) => (id !== 'model' ? (SHAPES[id].named?.(values) ?? id) : file === undefined ? 'benchy' : `${file.replace(/\.stl$/i, '')}-sdf`);
 
 /** What one operation prints. For one that joins that is the opening line, and `closing` are the lines after the second shape. */
 export const head = ({ op, before }: Stage) => (op.other ? `.${op.id}(` : OPS[op.id].python(op.values, before));
@@ -65,8 +66,12 @@ export const names = ({ source, ops }: Pipe, file?: string): string[] =>
   [source.id !== 'model' ? source.id : file === undefined ? 'benchy' : 'load', ...ops.flatMap((op) => (op.other ? names(op.other, file) : []))];
 export const imports = (pipe: Pipe, file?: string) => `from benchysdf import ${[...new Set(names(pipe, file))].sort().join(', ')}`;
 
-export function python(base: Box, pipe: Pipe, model: Model = 'original', file?: string, wrap = 0): string {
+/** `name` is what the file is saved as, without its extension: by default the stem. */
+export function python(base: Box, pipe: Pipe, model: Model = 'original', file?: string, wrap = 0, name = stem(pipe.source, file)): string {
   const body = lines(base, pipe, model, file, wrap), defs = defined(base, pipe);
   const numpy = [...defs, ...body].some((l) => l.includes('np.')) ? ['import numpy as np'] : [];
-  return [...numpy, imports(pipe, file), '', ...defs, ...(defs.length ? [''] : []), 'shape = (', ...body.map((l) => `    ${l}`), ')', `shape.save(${JSON.stringify(stem(pipe.source, file) + '.3mf')})`, ''].join('\n');
+  return [...numpy, imports(pipe, file), '', ...defs, ...(defs.length ? [''] : []), 'shape = (', ...body.map((l) => `    ${l}`), ')', `shape.save(${JSON.stringify(name + '.3mf')})`, ''].join('\n');
 }
+
+/** A name typed for the saved file, made safe to save under: no folders or characters file systems refuse, no extension. Empty is the default. */
+export const fileName = (typed: string) => typed.replace(/[\\/:*?"<>|]|\p{Cc}/gu, '').trim().replace(/\.(3mf|stl)$/i, '').trim().slice(0, 80);

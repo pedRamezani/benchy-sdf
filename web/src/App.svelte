@@ -24,10 +24,13 @@
   let boat = $state.raw<FieldData>();
   // The person's own model, while one is open. It is never uploaded and is not part of the URL.
   let own = $state.raw<Opened>();
+  /** A name typed for the saved file, or empty for the default. */
+  let named = $state('');
   const unit = $derived(own?.data.unit ?? 1);
   const linked = decode(location.hash);
   let model = $state<Model>(linked.model);
   let pipe = $state<Pipe>({ source: linked.source, ops: linked.ops });
+  const name = $derived(named || stem(pipe.source, own?.name));
   const base = $derived<Box>((own ? own.data.variants.original : boat?.variants[model])?.bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
   // The line of code that is open for editing, which is also what has arms in the preview.
   let selected = $state<Op | Source>();
@@ -161,7 +164,7 @@
     else history.redo();
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name, own?.info.wrapped)); copied = 'Copied'; }
+    try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name, own?.info.wrapped, name)); copied = 'Copied'; }
     catch { copied = 'The browser blocked copying'; }
     setTimeout(() => (copied = ''), 2000);
   }
@@ -172,7 +175,7 @@
     try {
       const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, (t) => (busy = Math.max(0.01, t)));
       if (!stats.triangles) throw new Error('nothing is left of the shape');
-      await save(`${stem(pipe.source, own?.name)}.stl`, new Blob([file], { type: 'model/stl' }));
+      await save(`${name}.stl`, new Blob([file], { type: 'model/stl' }));
       note = summary(stats);
     } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : String(e)}`; }
     busy = 0;
@@ -235,7 +238,7 @@
       </div>
       <div class="scroll" inert={phone && sheet.stop === 0} onfocusin={focused}>
         {#if phone}<div class="choices">{@render examples()}{@render details()}<Keys /></div>{/if}
-        <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} check={renderer && ((code: string, size: number) => check(renderer!, code, size))} />
+        <Program {pipe} {base} {unit} {name} onname={(v) => (named = v)} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} check={renderer && ((source: Source, text: string) => check(renderer!, source, text))} />
       </div>
     </section>
   </main>

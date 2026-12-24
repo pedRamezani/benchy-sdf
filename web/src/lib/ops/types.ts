@@ -77,4 +77,29 @@ export interface ShapeDef<V extends Values = Values> {
   distorts?: boolean;
   /** For a call too long for one line: it is printed once above `shape = (`, as this name, and the step shows the name. */
   named?(v: V): string;
+  /** Text of a named shape that is edited where its definition is printed. */
+  edit?: Edit<V>;
+}
+
+/** Text the program lets you edit inside a printed definition. Applying it measures the slope if `measured`. */
+export interface Edit<V extends Values = Values> {
+  /** What it is, as in "its code". */
+  what: string;
+  /** The text as printed. */
+  shown(v: V): string;
+  /** The printed definition around that text: before it and after it. */
+  around(line: string, shown: string): [string, string];
+  /** The values the text makes, all but the slope. */
+  set(v: V, text: string): Values;
+  /** What is wrong with the text, or undefined. */
+  check(text: string): string | undefined;
+  /** Whether these values have a slope measured; otherwise it comes with the shape. */
+  measured(v: V): boolean;
+  /** One line, where Enter applies. */
+  line?: boolean;
+  /**
+   * For a field held within this many mm of its surface: the slope is measured where it is not held, by steps along
+   * the axes, as implicit() in Python does. Otherwise it is measured between close pairs anywhere in the box.
+   */
+  reach?(v: V): number;
 }
