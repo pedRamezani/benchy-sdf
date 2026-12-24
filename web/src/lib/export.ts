@@ -51,4 +51,3 @@ export function summary(stats: Stats): string {
     qty(stats.triangles.toLocaleString('en'), 'triangles')
   ].join(', ');
 }
-
