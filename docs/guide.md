@@ -23,7 +23,8 @@ b.wave("x", "z", amplitude=4, wavelength=35).save("rough_sea.3mf")
 b.follow([(-29, 0, 0), (-9, 3, 0), (11, 10, 2), (31, 22, 6)]).save("turning.3mf")  # curve the boat along a path, each point keeping its part
 b.sweep([(0, 0, 0), (20, 10, 0), (40, 0, 15)]).save("trail.3mf")  # everything it passes through
 b.deform(lambda p: p + [0, 0, 1] * np.sin(p[:, :1] / 5), max_edge=1.0)  # your own
-b.voxelize(2).save("blocky.stl")  # 2 mm cubes; scale=, turn=, jitter=, seed= scatter them
+b.voxelize(2).save("blocky.stl")  # 2 mm cubes; scale=, turn=, jitter=, seed= scatter them; shape="sphere" uses balls
+b.inflatable(2, panel=15, seam=0.4, folds=3)  # pillows between seams, with fold marks
 b.melt(0.35, spread=0.5, uneven=0.8)  # the top sinks unevenly, the base spreads
 b.ripple(0.4, 3, pattern="knit")  # rows of knitted stitches 3 mm wide
 b.rotate("y", -20).layer_shift(2.5, 2).rotate("y", 20)  # tilted slabs, each pushed sideways
@@ -33,7 +34,7 @@ b.rotate("y", -20).layer_shift(2.5, 2).rotate("y", 20)  # tilted slabs, each pus
 |---|---|---|
 | Place | translate, rotate, scale, mirror, on_bed, affine, repeat | same as before |
 | Deform | stretch, twist, bend, bend_linear, bend_radial, taper, melt, wave, follow, deform | exact |
-| Offset | inflate, shell, hollow, lattice, ripple, displace, round_edges, fill_creases | surface right, distance a safe lower bound |
+| Offset | inflate, shell, hollow, lattice, ripple, inflatable, displace, round_edges, fill_creases | surface right, distance a safe lower bound |
 | Combine | union, intersect, subtract (also written `\|`, `&`, `-`; each with `smooth=`), xor, morph, transition, sweep | same |
 | Cut and fold | cut, elongate, symmetrize | same |
 | Effect | voxelize, layer_shift | surface right, distance a safe lower bound |

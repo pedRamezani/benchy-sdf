@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from benchysdf import sdf
+from benchysdf.ops.effects import cell_key, rand
 
 if TYPE_CHECKING:
     from benchysdf._util import Fn
@@ -89,6 +90,36 @@ class Offsets:
 
         # A stitch's slope is at most 20 / w; the weights change by at most 4 sqrt(3) / w per mm.
         return pushed(self, src, fn, a * (20 + 4 * np.sqrt(3)) / w, a)
+
+    def inflatable(
+        self: SDF,
+        puff: float = 1.5,
+        panel: float = 15.0,
+        seam: float = 0.4,
+        folds: int = 3,
+        fold: float = 0.3,
+        seed: int = 0,
+    ) -> sdf.Field:
+        """Blow up like an inflatable toy: grow by up to `puff` mm, rounding the edges, in pillows between seams.
+
+        Seams lie on planes `panel` mm apart across x, y and z, through the origin: there the surface stays put
+        and carries a bead `seam` mm high. `folds` (up to 6) creases `fold` mm deep cross it on planes set by `seed`.
+        """
+        if panel <= 0 or not 0 <= folds <= 6:
+            raise ValueError("inflatable needs panel > 0 and 0 <= folds <= 6")
+        key = cell_key(np.c_[np.arange(folds), np.zeros((folds, 2), int)], seed)
+        az, up, at = np.pi * rand(key, 1), rand(key, 2), 1.5 * panel * rand(key, 3)
+        normals = np.c_[np.sqrt(1 - up**2) * np.cos(az), np.sqrt(1 - up**2) * np.sin(az), up]
+
+        def fn(p: np.ndarray) -> np.ndarray:
+            t = np.abs(p - panel * np.floor(p / panel + 0.5)).min(1)  # to the nearest seam
+            pillow = 1 - (1 - np.minimum(2 * t / panel, 1)) ** 2
+            bead = np.maximum(0, 1 - (12 * t / panel) ** 2)
+            crease = sum(np.maximum(0, 1 - np.abs(p @ n - o) / (panel / 10)) for n, o in zip(normals, at, strict=True))
+            return puff * pillow + seam * bead - fold * crease
+
+        slope = (4 * abs(puff) + 24 * abs(seam) + 10 * folds * abs(fold)) / panel
+        return pushed(self, sdf.measured(self), fn, slope, abs(puff) + abs(seam) + folds * abs(fold))
 
     def round_edges(self: SDF, r: float, voxel: float = 0.25) -> sdf.Field:
         """Round outside edges to radius r, to within about one voxel. Parts thinner than 2 r disappear."""

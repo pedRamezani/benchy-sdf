@@ -3,27 +3,34 @@ import { type OpDef } from '../types';
 import { AXES, grow, num, op, pick, rad } from '../util';
 
 /** Half side of a cube, how far it reaches from its cell's centre along an axis, and the jitter actually used (as cube_reach in Python). */
-export function cubeReach(size: number, scale: number, turn: number, jitter: number): [number, number, number] {
-  const h = (scale * size) / 2, extent = h * (turn ? Math.sqrt(3) : 1), j = Math.min(jitter, Math.max(0, 0.9 * size - extent));
+export function cubeReach(size: number, scale: number, turn: number, jitter: number, sphere = false): [number, number, number] {
+  const h = (scale * size) / 2, extent = h * (turn && !sphere ? Math.sqrt(3) : 1), j = Math.min(jitter, Math.max(0, 0.9 * size - extent));
   return [h, extent + j, j];
 }
 
 const VOXEL_DEFAULTS = { scale: 1, turn: 0, jitter: 0, seed: 0 } as const;
+type Voxels = { size: number; scale: number; turn: number; jitter: number; seed: number; shape: 'cube' | 'sphere' };
+/** Spheres may be up to 1.6 cells across; cubes up to one. */
+const scaleOf = (v: Voxels) => Math.min(v.scale, v.shape === 'sphere' ? 1.6 : 1);
+const reach = (v: Voxels) => cubeReach(v.size, scaleOf(v), v.turn, v.jitter, v.shape === 'sphere');
 
 export const EFFECT = {
   voxelize: op({
-    label: 'Voxels', group: 'Effect', hint: 'Rebuild from cubes on a grid; turn and jitter them for a glitch',
+    label: 'Voxels', group: 'Effect', hint: 'Rebuild from cubes or balls on a grid; turn and jitter them for a glitch',
     params: [
-      num('size', 'Cell', 0.5, 8, 0.1, 2), num('scale', 'Cube size', 0.3, 1, 0.01, 1, '×'),
+      pick('shape', 'Pieces', ['cube', 'sphere'] as const, 'cube', { cube: 'Cubes', sphere: 'Balls' }),
+      num('size', 'Cell', 0.5, 8, 0.1, 2), num('scale', 'Piece size', 0.3, 1.6, 0.01, 1, '×'),
       num('turn', 'Turn', 0, 45, 1, 0, '°'), num('jitter', 'Jitter', 0, 3, 0.05, 0), num('seed', 'Seed', 0, 99, 1, 0, '')
     ],
     python: (v) => {
-      const extra = (Object.keys(VOXEL_DEFAULTS) as (keyof typeof VOXEL_DEFAULTS)[]).filter((k) => v[k] !== VOXEL_DEFAULTS[k]);
-      return `.voxelize(${[`${v.size}`, ...extra.map((k) => `${k}=${v[k]}`)].join(', ')})`;
+      const sphere = v.shape === 'sphere', w = { ...v, scale: scaleOf(v) };
+      const extra = (Object.keys(VOXEL_DEFAULTS) as (keyof typeof VOXEL_DEFAULTS)[]).filter((k) => w[k] !== VOXEL_DEFAULTS[k] && !(sphere && k === 'turn'));
+      return `.voxelize(${[`${v.size}`, ...extra.map((k) => `${k}=${w[k]}`), ...(sphere ? ['shape="sphere"'] : [])].join(', ')})`;
     },
+    // u(2) is the turn, or -1 for balls.
     uniforms: (v) => {
-      const [h, reach, j] = cubeReach(v.size, v.scale, v.turn, v.jitter);
-      return [v.size, h, rad(v.turn), j, v.seed, v.size - reach, Math.sqrt(3) * (h + j)];
+      const sphere = v.shape === 'sphere', [h, r, j] = reach(v);
+      return [v.size, h, sphere ? -1 : rad(v.turn), j, v.seed, v.size - r, (sphere ? 1 : Math.sqrt(3)) * h + Math.sqrt(3) * j];
     },
     // The cubes of the 8 cells around p, and past them a bound: farther cells are at least u(5) away, and every
     // cube lies within u(6) of its centre, which is inside.
@@ -34,14 +41,16 @@ export const EFFECT = {
         if (${f}(cell * s) >= 0.) continue;
         vec3 q = p - cell * s; uint key = cellKey(ivec3(cell), seed);
         if (j > 0.) q -= j * vec3(rand(key, 4u), rand(key, 5u), rand(key, 6u));
+        if (t < 0.) { best = min(best, length(q) - h); continue; }
         if (t > 0.) { q.xy = turn(q.xy, -t * rand(key, 3u)); q.zx = turn(q.zx, -t * rand(key, 2u)); q.yz = turn(q.yz, -t * rand(key, 1u)); }
         best = min(best, beyond(abs(q) - h));
       }
       return best;`,
-    box: (b, v) => grow(b, cubeReach(v.size, v.scale, v.turn, v.jitter)[1]),
+    box: (b, v) => grow(b, reach(v)[1]),
     warn: (v) => {
-      const j = cubeReach(v.size, v.scale, v.turn, v.jitter)[2];
-      return j < v.jitter ? `Jitter stops at ${j.toFixed(2)} mm here: a cube may not reach past the cells beside it. Make the cubes smaller to allow more.` : undefined;
+      const j = reach(v)[2];
+      if (v.shape === 'cube' && v.scale > 1) return 'Cubes stop at one cell across; only balls can be larger.';
+      return j < v.jitter ? `Jitter stops at ${j.toFixed(2)} mm here: a piece may not reach past the cells beside it. Make the pieces smaller to allow more.` : undefined;
     },
     distorts: true
   }),

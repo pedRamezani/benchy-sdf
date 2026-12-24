@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -40,14 +40,16 @@ def rand(key: np.ndarray, n: int) -> np.ndarray:
     return mix32(key + np.uint32(n)).astype(np.float64) / 2**31 - 1
 
 
-def cube_reach(size: float, scale: float, turn: float, jitter: float) -> tuple[float, float, float]:
-    """Half side, how far a cube reaches from its cell's centre along an axis, and the jitter actually used.
+def cube_reach(
+    size: float, scale: float, turn: float, jitter: float, *, sphere: bool = False
+) -> tuple[float, float, float]:
+    """Half side (or radius), how far a piece reaches from its cell's centre along an axis, and the jitter used.
 
-    The field only looks at the 8 cells around a point, so every cube must stay inside the centres of the cells
-    next to its own: jitter is capped at what the cube's size and turn leave of that.
+    The field only looks at the 8 cells around a point, so every piece must stay inside the centres of the cells
+    next to its own: jitter is capped at what the piece's size and turn leave of that.
     """
     h = scale * size / 2
-    extent = h * (SQRT3 if turn else 1.0)
+    extent = h * (1.0 if sphere or not turn else SQRT3)
     j = min(jitter, max(0.0, 0.9 * size - extent))
     return h, extent + j, j
 
@@ -56,21 +58,30 @@ class Effects:
     """Rebuild the shape from cubes, shift it in slabs, texture its surface."""
 
     def voxelize(
-        self: SDF, size: float = 2.0, scale: float = 1.0, turn: float = 0.0, jitter: float = 0.0, seed: int = 0
+        self: SDF,
+        size: float = 2.0,
+        scale: float = 1.0,
+        turn: float = 0.0,
+        jitter: float = 0.0,
+        seed: int = 0,
+        shape: Literal["cube", "sphere"] = "cube",
     ) -> sdf.Field:
         """Rebuild the shape from cubes on a `size` mm grid: a cell is filled when its centre is inside.
+
+        `shape="sphere"` puts a ball `scale * size` across in each filled cell instead; up to 1.6 they overlap.
 
         For a glitched look, `scale` shrinks each cube, `turn` tilts it by up to that many degrees about each axis and
         `jitter` pushes it by up to that many mm along each axis, by an amount of its own (fixed by `seed`). A cube
         must not reach past the centres of the cells beside it, so jitter is capped at 0.9 `size` minus the cube's
         reach. The surface is exact; inside, the values are only a bound.
         """
-        if size <= 0 or not 0 < scale <= 1:
-            raise ValueError("voxelize needs size > 0 and 0 < scale <= 1")
-        h, reach, j = cube_reach(size, scale, turn, jitter)
-        t = np.radians(turn)
-        far_gap = size - reach  # Cubes of cells other than the 8 around a point are at least this far away.
-        far_reach = SQRT3 * (h + j)  # Every point of a cube is this close to its centre, which is inside.
+        sphere = shape == "sphere"
+        if size <= 0 or not 0 < scale <= (1.6 if sphere else 1):
+            raise ValueError("voxelize needs size > 0 and 0 < scale <= 1 (1.6 for spheres)")
+        h, reach, j = cube_reach(size, scale, turn, jitter, sphere=sphere)
+        t = 0.0 if sphere else np.radians(turn)
+        far_gap = size - reach  # Pieces of cells other than the 8 around a point are at least this far away.
+        far_reach = (1 if sphere else SQRT3) * h + SQRT3 * j  # Every point of a piece is this close to its centre.
 
         def f(p: np.ndarray) -> np.ndarray:
             base = np.floor(p / size).astype(np.int64)
@@ -93,9 +104,12 @@ class Effects:
                     q = turned(q, -t * rand(key, 3), (0, 1))
                     q = turned(q, -t * rand(key, 2), (2, 0))
                     q = turned(q, -t * rand(key, 1), (1, 2))
-                d = np.abs(q) - h
-                box = np.linalg.norm(np.maximum(d, 0), axis=1) + np.minimum(d.max(1), 0)
-                best[hit] = np.minimum(best[hit], box)
+                if sphere:
+                    piece = np.linalg.norm(q, axis=1) - h
+                else:
+                    d = np.abs(q) - h
+                    piece = np.linalg.norm(np.maximum(d, 0), axis=1) + np.minimum(d.max(1), 0)
+                best[hit] = np.minimum(best[hit], piece)
             return best
 
         return sdf.Field(f, self.bounds + [[-reach], [reach]], shrunk=True)

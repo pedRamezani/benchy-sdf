@@ -40,6 +40,7 @@ FIELDS = {
     "lattice": lambda s: s.lattice(8, 1, 1),
     "ripple": lambda s: s.ripple(0.5, 6),
     "knit": lambda s: s.ripple(0.4, 3, "knit"),
+    "inflatable": lambda s: s.inflatable(1.5, 12, 0.4, 4, 0.3, seed=2),
     "union": lambda s: s.union(sphere(9, (20, 0, 20)), smooth=4),
     "intersect": lambda s: s.intersect(sphere(20, (0, 0, 20)), smooth=4),
     "subtract": lambda s: s.subtract(sphere(12, (0, 0, 20)), smooth=4),
@@ -53,6 +54,7 @@ FIELDS = {
     "voxelize": lambda s: s.voxelize(2),
     "layer_shift": lambda s: s.layer_shift(3, 2, seed=1),
     "layer_shift x": lambda s: s.layer_shift(4, 3, "x"),
+    "voxelize spheres": lambda s: s.voxelize(2.5, scale=1.4, jitter=0.5, seed=1, shape="sphere"),
     "voxelize glitched": lambda s: s.voxelize(2.5, scale=0.8, turn=30, jitter=0.5, seed=4),
 }
 

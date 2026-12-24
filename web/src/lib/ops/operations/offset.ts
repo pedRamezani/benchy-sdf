@@ -38,6 +38,28 @@ export const OFFSET = {
       return max(d, g);`,
     box: (b) => b, needsDistance: true, distorts: true
   }),
+  inflatable: op({
+    label: 'Inflatable', group: 'Offset', hint: 'Blow up in pillows between seams, with a few fold marks',
+    params: [
+      num('puff', 'Puff', 0, 5, 0.05, 1.5), num('panel', 'Panel', 4, 40, 0.5, 15), num('seam', 'Seam', 0, 1.5, 0.05, 0.4),
+      num('folds', 'Folds', 0, 6, 1, 3, ''), num('fold', 'Fold depth', 0, 1.5, 0.05, 0.3), num('seed', 'Seed', 0, 99, 1, 0, '')
+    ],
+    python: (v) => `.inflatable(${v.puff}, ${v.panel}, ${v.seam}, ${v.folds}, ${v.fold}${v.seed ? `, seed=${v.seed}` : ''})`,
+    uniforms: (v) => [v.puff, v.panel, v.seam, v.fold, v.folds, v.seed],
+    // Pillows that start at seams on a grid of planes, a bead on each seam and V-shaped creases on seeded planes,
+    // all functions of position only, so their slope is known (as inflatable() in Python).
+    glsl: (f, u) => `float a = ${u(0)}, P = ${u(1)}, sb = ${u(2)}, fd = ${u(3)}; int N = int(${u(4)}); uint seed = uint(${u(5)});
+      float d = ${f}(p); vec3 t3 = abs(p - P * floor(p / P + .5)); float t = min(t3.x, min(t3.y, t3.z));
+      float pillow = 1. - pow(1. - min(2. * t / P, 1.), 2.), bead = max(0., 1. - pow(12. * t / P, 2.)), crease = 0.;
+      for (int i = 0; i < 6; i++) {
+        if (i >= N) break;
+        uint key = cellKey(ivec3(i, 0, 0), seed); float az = 3.1415927 * rand(key, 1u), z = rand(key, 2u), r = sqrt(1. - z * z);
+        crease += max(0., 1. - abs(dot(vec3(r * cos(az), r * sin(az), z), p) - 1.5 * P * rand(key, 3u)) / (P / 10.));
+      }
+      float h = a * pillow + sb * bead - fd * crease, slope = (4. * a + 24. * sb + 10. * float(N) * fd) / P, m = a + sb + float(N) * fd;
+      return clamp((d - h) / (1. + slope), d - m, d + m);`,
+    box: (b, v) => grow(b, v.puff + v.seam), needsDistance: true, distorts: true
+  }),
   ripple: op({
     label: 'Ripple', group: 'Offset', hint: 'Cover the surface in bumps',
     params: [
