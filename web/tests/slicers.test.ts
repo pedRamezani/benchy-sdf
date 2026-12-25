@@ -84,7 +84,11 @@ test('slicers are offered only where the page can upload', () => {
  */
 function site(allowed = Infinity) {
   const stored = new Map<string, { body: ArrayBuffer; size: number; type: string; disposition: string; uploaded: Date }>();
-  const calls = { put: 0 }, keys: string[] = [];
+  const calls = { put: 0, get: 0, head: 0 }, keys: string[] = [];
+  const meta = (key: string) => {
+    const f = stored.get(key);
+    return f ? { size: f.size, uploaded: f.uploaded, writeHttpMetadata: (h: Headers) => { h.set('Content-Type', f.type); h.set('Content-Disposition', f.disposition); } } : null;
+  };
   const env: Env = {
     FILES: {
       put: async (key, body, { httpMetadata }) => {
@@ -92,9 +96,11 @@ function site(allowed = Infinity) {
         const bytes = await new Response(body).arrayBuffer();
         stored.set(key, { body: bytes, size: bytes.byteLength, type: httpMetadata.contentType, disposition: httpMetadata.contentDisposition, uploaded: new Date() });
       },
+      head: (key) => { calls.head++; return Promise.resolve(meta(key)); },
       get: (key) => {
-        const f = stored.get(key);
-        return Promise.resolve(f ? { body: new Blob([f.body]).stream(), size: f.size, uploaded: f.uploaded, writeHttpMetadata: (h: Headers) => { h.set('Content-Type', f.type); h.set('Content-Disposition', f.disposition); } } : null);
+        calls.get++;
+        const m = meta(key), f = stored.get(key);
+        return Promise.resolve(m && f ? { ...m, body: new Blob([f.body]).stream() } : null);
       },
       delete: (key) => { stored.delete(key); return Promise.resolve(); }
     },
@@ -138,7 +144,7 @@ test('the worker takes uploads only from its own page', async () => {
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': 'same-site' }))).status).toBe(403);
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null, Origin: 'https://example.com' }))).status).toBe(403);
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null }))).status).toBe(403);
-  expect(calls).toEqual({ put: 0 });
+  expect(calls).toEqual({ put: 0, get: 0, head: 0 });
   expect((await call('/api/files', upload(file, { 'Sec-Fetch-Site': null, Origin: 'https://benchysdf.fyi' }))).status).toBe(201);
   expect(stored.size).toBe(1);
 });
@@ -153,21 +159,21 @@ test('the worker refuses what the page did not make, before any R2 operation', a
   expect((await call('/api/files', upload(file, { 'Content-Length': 'lots' }))).status).toBe(411);
   expect((await call('/api/files', upload(file, { 'Content-Length': String(MAX_BYTES + 1) }))).status).toBe(413);
   expect((await call('/api/files')).status).toBe(405);
-  expect(calls).toEqual({ put: 0 });
+  expect(calls).toEqual({ put: 0, get: 0, head: 0 });
 });
 
-test('the worker counts uploads per address, and an IPv6 /56 as one', async () => {
+test('the worker counts uploads per address, and an IPv6 /48 as one', async () => {
   const { calls, keys, call } = site(2), file = await made();
-  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b01:1::1' }))).status).toBe(201);
-  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:bff:ffff::2' }))).status).toBe(201);
-  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:b00::3' }))).status).toBe(429);
-  expect(new Set(keys)).toEqual(new Set(['2001:db8:a:b00::/56']));
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:1:1::1' }))).status).toBe(201);
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a:ffff:ffff::2' }))).status).toBe(201);
+  expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': '2001:db8:a::3' }))).status).toBe(429);
+  expect(new Set(keys)).toEqual(new Set(['2001:db8:a::/48']));
   expect(calls.put).toBe(2);
   expect(client('203.0.113.7')).toBe('203.0.113.7');
-  expect(client('2003:CB:7722:AE00:CC88:FBDE:739A:B6A0')).toBe('2003:cb:7722:ae00::/56');
-  expect(client('2001:db8::1')).toBe('2001:db8:0:0::/56');
-  expect(client('2001:db8:0:1::1')).toBe('2001:db8:0:0::/56');
-  expect(client('::1')).toBe('0:0:0:0::/56');
+  expect(client('2003:CB:7722:AE00:CC88:FBDE:739A:B6A0')).toBe('2003:cb:7722::/48');
+  expect(client('2001:db8::1')).toBe('2001:db8:0::/48');
+  expect(client('2001:db8:1::1')).toBe('2001:db8:1::/48');
+  expect(client('::1')).toBe('0:0:0::/48');
   // IPv4 written as IPv6 counts as itself, not as one shared ::ffff prefix.
   expect(client('::ffff:198.51.100.1')).toBe('198.51.100.1');
   expect(client('::ffff:203.0.113.9')).toBe('203.0.113.9');
@@ -176,7 +182,7 @@ test('the worker counts uploads per address, and an IPv6 /56 as one', async () =
 test('the worker wants the client address, except on localhost', async () => {
   const { calls, keys, call } = site(), file = await made();
   expect((await call('/api/files', upload(file, { 'CF-Connecting-IP': null }))).status).toBe(400);
-  expect(calls).toEqual({ put: 0 });
+  expect(calls).toEqual({ put: 0, get: 0, head: 0 });
   const local = await worker.fetch(new Request('http://localhost/api/files', upload(file, { 'CF-Connecting-IP': null, 'Sec-Fetch-Site': null, Origin: 'http://localhost' })), {
     ...site().env, UPLOADS: { limit: ({ key }) => { keys.push(key); return Promise.resolve({ success: true }); } }
   });
@@ -208,7 +214,7 @@ test('an upload costs one R2 operation, however many files the bucket holds', as
   const { stored, calls, call } = site(), file = await made();
   for (let i = 0; i < 2000; i++) stored.set(i.toString(16).padStart(32, '0'), { body: new ArrayBuffer(0), size: 1, type: '', disposition: '', uploaded: new Date() });
   expect((await call('/api/files', upload(file))).status).toBe(201);
-  expect(calls).toEqual({ put: 1 });
+  expect(calls).toEqual({ put: 1, get: 0, head: 0 });
 });
 
 test('the worker keeps nothing whose body is not the length it said', async () => {
@@ -233,17 +239,39 @@ test('file names are kept safe', () => {
   expect(filename('a'.repeat(200))).toBe(`${'a'.repeat(64)}.3mf`);
 });
 
-test('the entry check reads a zip that arrives a few bytes at a time', async () => {
+test('the entry check reads a zip that arrives a few bytes at a time, and lets out only what passed', async () => {
   const through = async (bytes: Uint8Array, size: number) => {
     const check = onlyOurs();
     const chunks = new ReadableStream<Uint8Array>({ start: (c) => { for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size)); c.close(); } });
-    const failed = await new Response(chunks.pipeThrough(check.stream)).arrayBuffer().then(() => false, () => true);
-    return failed ? check.refused() : '';
+    // What comes out, chunk by chunk, until the stream fails.
+    let out = 0;
+    const failed = await chunks.pipeThrough(check.stream).pipeTo(new WritableStream({ write: (c) => { out += c.length; } })).then(() => false, () => true);
+    return { why: failed ? check.refused() : '', out };
   };
   const file = await made(), project = new Uint8Array(await zip([['[Content_Types].xml', ['<Types/>']], ['Metadata/project_settings.config', ['{}']]]));
   for (const size of [1, 7, 4096]) {
-    expect(await through(file, size)).toBe('');
-    expect(await through(project, size)).toMatch(/entry the page does not write/);
-    expect(await through(file.subarray(0, file.length - 1), size)).toBe('cut short');
+    expect(await through(file, size)).toEqual({ why: '', out: file.length });
+    const refused = await through(project, size);
+    expect(refused.why).toMatch(/entry the page does not write/);
+    expect(refused.out).toBeLessThan(project.length);
+    // Cut short before its end record: the last chunk never comes out.
+    const short = await through(file.subarray(0, file.length - 1), size);
+    expect(short.why).toBe('cut short');
+    expect(short.out).toBeLessThanOrEqual(file.length - 1 - Math.min(size, file.length - 1));
   }
+});
+
+test('a HEAD request reads only the metadata, never the body', async () => {
+  const { stored, calls, call } = site(), file = await made();
+  const { url } = await (await call('/api/files', upload(file))).json() as { url: string };
+  const path = new URL(url).pathname, head = await call(path, { method: 'HEAD' });
+  expect(head.status).toBe(200);
+  expect(head.headers.get('Content-Length')).toBe(String(file.length));
+  expect(head.headers.get('Content-Disposition')).toBe('attachment; filename="benchy.3mf"');
+  expect(calls).toMatchObject({ head: 1, get: 0 });
+  // Expired, a HEAD deletes it too, still without the body.
+  stored.get([...stored.keys()][0])!.uploaded = new Date(Date.now() - KEEP_MS - 1);
+  expect((await call(path, { method: 'HEAD' })).status).toBe(404);
+  expect(stored.size).toBe(0);
+  expect(calls).toMatchObject({ head: 2, get: 0 });
 });

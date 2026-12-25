@@ -1,11 +1,14 @@
 /**
- * Checks, while an upload streams through, that it is a zip of exactly the entries the page's 3MF holds (threemf.ts):
- * `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model`. A slicer project can carry its own settings and start
- * G-code in further entries, such as `Metadata/project_settings.config`; this is what keeps such a file off the site.
+ * Checks, while an upload streams through, that it is laid out like the page's 3MF (threemf.ts): a zip of exactly
+ * the entries `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model`, whose central directory and end record
+ * match them, with nothing after the end.
  *
- * Slicers read a zip from its central directory at the end, so that is checked too: each of its entries must name one
- * of the local entries walked before it, at the same offset, and the file must end right after its end record. Entry
- * data itself is not read, only skipped, so nothing hidden inside it can be reached from the directory.
+ * It is a cheap filter against arbitrary zips, not a guarantee about what a file holds: it walks the headers and
+ * skips the entries' data without inflating it, so whatever the entries contain passes. A link is meant only for the
+ * user who just pressed the button, on their own device; no other use is supported.
+ *
+ * Bytes leave it only once they have passed: each chunk is held back until the next one arrives, and the last one is
+ * released only after the end record, so a refused upload, including one cut short, never reaches R2.
  */
 
 /** The entries of every 3MF the page writes, each exactly once. */
@@ -62,9 +65,10 @@ export function onlyOurs(): { stream: TransformStream<Uint8Array, Uint8Array>; r
   }
   function consume(n: number) { pending = pending.subarray(n); at += n; }
 
+  // The latest chunk that passed, not yet released.
+  let held: Uint8Array | undefined;
   const stream = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, c) {
-      c.enqueue(chunk);
       let rest = chunk;
       while (rest.length) {
         if (skip) { const n = Math.min(skip, rest.length); skip -= n; at += n; rest = rest.subarray(n); continue; }
@@ -75,8 +79,13 @@ export function onlyOurs(): { stream: TransformStream<Uint8Array, Uint8Array>; r
         while (!skip && record()) { /* next record */ }
         if (skip && pending.length) { rest = pending; pending = new Uint8Array(0); }
       }
+      if (held) c.enqueue(held);
+      held = chunk;
     },
-    flush() { if (!done) refuse('cut short'); }
+    flush(c) {
+      if (!done) refuse('cut short');
+      if (held) c.enqueue(held);
+    }
   });
   return { stream, refused: () => why };
 }

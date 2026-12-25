@@ -9,15 +9,17 @@
  * KEEP_MINUTES; the bucket's lifecycle rule deletes the file after about a day (a day is the shortest it allows).
  * Cura names the file from Content-Disposition and Creality Print from the end of the path, so both carry the name.
  *
- * An upload is taken only from this site's own page, and only as a zip of exactly the entries the page's 3MF holds
- * (zip.ts), so the site never hosts a slicer project with its own settings or G-code. It is never held in memory: it
- * streams to R2, and the entries are checked on the way. The other checks run before any R2 operation, so a request
- * they refuse costs none.
+ * A link is meant only for the user who just pressed the button, on their own device; no other use is supported.
+ * An upload is taken only from this site's own page, and only when it is laid out like the page's 3MF (zip.ts: a
+ * cheap filter against arbitrary zips, which does not look inside the entries, so it says nothing about what a file
+ * holds). It is never held in memory: it streams to R2, through that check. The other checks run before any R2
+ * operation, so a request they refuse costs none.
  *
  * The page's own headers (`Sec-Fetch-Site`, `Origin`) stop other sites' pages from uploading, not scripts, which can
- * send any header. What keeps scripts in bounds is the content check, `MAX_BYTES` and the rate limit. The bucket has
- * no cap of its own: adding it up would cost a list operation per 1000 files on every upload, and too many tiny files
- * could block uploads for a day. Abuse can only add storage, which costs cents a day and is gone a day later.
+ * send any header. What bounds a script is `MAX_BYTES` and the rate limit, 4 uploads a minute per client. The bucket
+ * has no cap of its own: adding it up would cost a list operation per 1000 files on every upload, and too many tiny
+ * files could block uploads for a day. So a script can add storage, up to 256 MB a minute per client (an IPv4
+ * address or an IPv6 /48), which costs cents a day and is gone a day later.
  *
  * Errors are JSON `{ "error": "..." }`, a few words the page shows in its own sentence, with the status: 400 body
  * shorter or longer than it said, or no client address; 403 not from this site; 404 unknown or expired link; 405 wrong
@@ -39,11 +41,12 @@ export { MAX_BYTES };
 export interface Env {
   /** R2 bucket holding the uploaded 3MFs, keyed by the random key alone. */
   FILES: {
+    head(key: string): Promise<{ size: number; uploaded: Date; writeHttpMetadata(headers: Headers): void } | null>;
     put(key: string, body: ReadableStream<Uint8Array>, options: { httpMetadata: { contentType: string; contentDisposition: string } }): Promise<unknown>;
     get(key: string): Promise<{ body: ReadableStream; size: number; uploaded: Date; writeHttpMetadata(headers: Headers): void } | null>;
     delete(key: string): Promise<void>;
   };
-  /** Rate limit of 10 uploads a minute, counted per client (see `client()`). */
+  /** Rate limit of 4 uploads a minute, counted per client (see `client()`). */
   UPLOADS: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** The static app in dist/, for any request this worker does not answer itself. */
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -112,8 +115,9 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
 
 /**
  * Serves a kept file while it is younger than `KEEP_MS`. An older one is deleted when it is asked for (deletes cost
- * nothing in R2); the lifecycle rule removes the rest after about a day. The name at the end of the path is not checked: the key alone finds the
- * file, and the name is there for slicers that read it from the path.
+ * nothing in R2); the lifecycle rule removes the rest after about a day. A HEAD request reads only the
+ * file's metadata, never its body. The name at the end of the path is not checked: the key alone finds the file, and
+ * the name is there for slicers that read it from the path.
  *
  * @param key - The random key from the link.
  * @param env - The bindings.
@@ -121,12 +125,17 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
  * @returns The file with the type and name stored at upload, never cached; or 404 with `{ error }`.
  */
 async function get(key: string, env: Env, head: boolean): Promise<Response> {
-  const file = await env.FILES.get(key);
+  // A GET opens the body; a HEAD reads only the metadata.
+  const got = head ? null : await env.FILES.get(key), file = head ? await env.FILES.head(key) : got;
   if (!file) return gone();
-  if (Date.now() - file.uploaded.getTime() > KEEP_MS) { await file.body.cancel(); await env.FILES.delete(key); return gone(); }
+  if (Date.now() - file.uploaded.getTime() > KEEP_MS) {
+    await got?.body.cancel();
+    await env.FILES.delete(key);
+    return gone();
+  }
   const headers = new Headers({ 'Cache-Control': 'private, no-store', 'Content-Length': String(file.size), 'X-Content-Type-Options': 'nosniff' });
   file.writeHttpMetadata(headers);
-  return new Response(head ? null : file.body, { headers });
+  return new Response(got?.body ?? null, { headers });
 }
 
 /**
@@ -143,11 +152,13 @@ function sameSite(request: Request, url: URL): boolean {
 }
 
 /**
- * The rate limit's key for an address. One IPv6 user usually holds a whole /56 (256 /64s), so that counts as one
- * client. An IPv4 address written as IPv6 (`::ffff:198.51.100.1`) counts as the IPv4 address.
+ * The rate limit's key for an address. An IPv6 /48 counts as one client: one person can get a whole /48 for free
+ * (from a tunnel broker, for example), which would otherwise give them 256 /56s or 65,536 /64s of keys. Customers of
+ * an ISP that hands out /56s may therefore share a limit. An IPv4 address written as IPv6 (`::ffff:198.51.100.1`)
+ * counts as the IPv4 address.
  *
  * @param ip - The client's address, as `CF-Connecting-IP` gives it.
- * @returns An IPv4 address as it is, or the /56 prefix of an IPv6 address, such as "2001:db8:0:ab00::/56".
+ * @returns An IPv4 address as it is, or the /48 prefix of an IPv6 address, such as "2001:db8:0::/48".
  */
 export function client(ip: string): string {
   if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1);
@@ -155,9 +166,7 @@ export function client(ip: string): string {
   const [left, right = []] = ip.toLowerCase().split('::').map((s) => (s ? s.split(':') : []));
   // "::" stands for as many zero groups as make eight.
   const groups = ip.includes('::') ? [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
-  // The /56 ends halfway through the fourth group.
-  const fourth = `${groups[3].padStart(4, '0').slice(0, 2)}00`;
-  return `${[...groups.slice(0, 3), fourth].map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/56`;
+  return `${groups.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/48`;
 }
 
 /**
