@@ -258,6 +258,53 @@ def prism(
     return Primitive(f, [c - size, c + size], lambda: _turned(ends, around, c, axis))
 
 
+def antiprism(
+    sides: int = 6, radius: float = 1.0, height: float = 2.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0)
+) -> Primitive:
+    """Two regular polygons, the upper one turned by half a side, joined by a band of triangles.
+
+    `radius` goes to the middle of a side of either polygon, so the lower one is the end of a `prism` of that size.
+    """
+    _positive(radius=radius, height=height)
+    if sides < 3 or sides != int(sides):
+        raise ValueError("an antiprism needs a whole number of sides, at least 3")
+    n, half, z, c, k = int(sides), np.pi / sides, height / 2, np.asarray(center, float), AXES[axis]
+    co, si, outer = np.cos(half), np.sin(half), radius / np.cos(half)
+    # Folded into half a side, the band is half of a triangle standing on its side and half of one standing on its tip.
+    low, low_corner = (radius, 0, -z), (radius, outer * si, -z)
+    top, top_corner = (radius * co, radius * si, z), (outer, 0, z)
+    lean, slant = outer - radius, np.hypot(height, outer - radius)
+
+    def f(p: np.ndarray) -> np.ndarray:
+        u, v, h = _local(p, c, k)
+        r, t = np.hypot(u, v), np.mod(np.arctan2(v, u) + half, 2 * half) - half
+        x, y = r * np.cos(t), np.abs(r * np.sin(t))
+        q = np.c_[x, y, h]
+        band = np.maximum(height * (x - radius) - lean * (h + z), height * (x * co + y * si - radius) + lean * (h - z))
+        inside = np.maximum(band / slant, np.abs(h) - z)
+        # Of the two ends, only the one on this side of the middle can be the nearest.
+        upper, lower = _to_triangle(q, (0, 0, z), top_corner, top), _to_triangle(q, (0, 0, -z), low, low_corner)
+        ends = np.where(h > 0, upper, lower)
+        out = np.stack([
+            _to_triangle(q, low, low_corner, top_corner),
+            _to_triangle(q, low_corner, top, top_corner),
+            ends,
+        ])
+        return np.where(inside > 0, out.min(0), inside)
+
+    def surface() -> tuple[np.ndarray, np.ndarray]:
+        i = np.arange(n)
+        turn = np.concatenate([2 * i + 1, 2 * i]) * half  # the lower corners, then the upper ones
+        V = np.c_[outer * np.cos(turn), outer * np.sin(turn), np.repeat([-z, z], n)]
+        j, fan = (i + 1) % n, np.arange(1, n - 1)
+        F = [np.c_[i, j, n + j], np.c_[i, n + j, n + i], np.c_[0 * fan, fan + 1, fan], n + np.c_[0 * fan, fan, fan + 1]]
+        return _polyhedron(_placed(V, c, k), np.concatenate(F))
+
+    size = np.full(3, outer)
+    size[k] = z
+    return Primitive(f, [c - size, c + size], surface)
+
+
 Equation: TypeAlias = Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]
 """f(x, y, z) of three arrays, negative inside and 0 on the surface."""
 

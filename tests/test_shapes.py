@@ -13,6 +13,7 @@ from helpers import assert_true_sdf, brute, cloud, on_surface
 
 from benchysdf import (
     MeshSDF,
+    antiprism,
     box,
     capsule,
     cone,
@@ -65,6 +66,13 @@ def _edge(name: str, r: float) -> float:
     )
 
 
+def _antiprism(sides: int, r: float, height: float) -> float:
+    """Volume from the two ends and the section halfway, a polygon with twice the sides."""
+    half = pi / sides
+    end, middle = r * r * np.tan(half), (r / np.cos(half) * np.cos(half / 2)) ** 2 * np.sin(half)
+    return sides * height * (2 * end + 4 * middle) / 6
+
+
 SHAPES = {  # with the volume and the size they must have
     "box": (box((4, 6, 8), at), 192, (4, 6, 8)),
     "cube": (box(5), 125, (5, 5, 5)),
@@ -83,6 +91,9 @@ SHAPES = {  # with the volume and the size they must have
         (12 / np.sqrt(3) * np.cos(pi / 6), 12 / np.sqrt(3), 5),
     ),
     "triangle": (prism(3, 2, 5, "x", at), 3 * 4 * np.tan(pi / 3) * 5, None),
+    "antiprism": (antiprism(5, 3, 5, "y", at), _antiprism(5, 3, 5), None),
+    "flat antiprism": (antiprism(8, 6, 1.5), _antiprism(8, 6, 1.5), (12 / np.cos(pi / 8), 12 / np.cos(pi / 8), 1.5)),
+    "tall antiprism": (antiprism(3, 2, 12, "x", at), _antiprism(3, 2, 12), None),
     "torus": (torus(6, 2, "y", at), 2 * pi**2 * 24, (16, 4, 16)),
     "frame": (frame((10, 12, 14), 2, at), 8 * 8 + 4 * 4 * (6 + 8 + 10), (10, 12, 14)),
     "thin frame": (frame(20, 1), 8 + 12 * 18, (20, 20, 20)),
@@ -148,6 +159,23 @@ def test_a_deformed_shape_keeps_sharp_edges(tmp_path: Path) -> None:
     assert cone(5, 2, 9).save(tmp_path / "a.3mf")["size_mm"] == pytest.approx([10, 10, 9], abs=0.02)
 
 
+def test_antiprism_meets_its_relatives() -> None:
+    # With three sides and even edges it is an octahedron lying on a face, and its lower end is that of a prism.
+    r = 5 / np.sqrt(3) * np.sqrt(2) / 2  # to the middle of a side of an octahedron's face, whose corners are 5 out
+    s = antiprism(3, r, 10 / np.sqrt(3))
+    p = cloud(s, 5000)
+    ends = s.to_mesh().mesh()[0]
+    np.testing.assert_allclose(np.linalg.norm(ends, axis=1), 5, atol=1e-9)
+    X = np.array([v for v in ends if v[2] > 0]) / 5  # the octahedron's own axes, all at right angles
+    np.testing.assert_allclose(X @ X.T, np.eye(3), atol=1e-9)
+    np.testing.assert_allclose(s(p), octahedron(5)(p @ X.T), atol=1e-9)
+    floor = np.c_[p[:, :2], np.full(len(p), -8.0)]
+    under = prism(3, r, 10 / np.sqrt(3))(floor)
+    flat = under < 8 - 5 / np.sqrt(3) + 1e-9  # straight below the prism's end
+    assert flat.any()
+    np.testing.assert_allclose(s(floor)[flat], under[flat], atol=1e-9)
+
+
 def test_shapes_refuse_nonsense() -> None:
     for make in (
         lambda: box((1, 0, 1)),
@@ -155,6 +183,9 @@ def test_shapes_refuse_nonsense() -> None:
         lambda: sphere(-1),
         lambda: cone(0, 0),
         lambda: prism(2),
+        lambda: antiprism(2),
+        lambda: antiprism(4.5),  # ty: ignore[invalid-argument-type]
+        lambda: antiprism(4, 1, 0),
         lambda: torus(2, 2),
         lambda: cylinder(2, 3, rounding=1.6),
         lambda: frame(4, 2),
