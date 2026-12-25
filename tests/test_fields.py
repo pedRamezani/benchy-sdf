@@ -97,6 +97,13 @@ def test_robust_and_fast_signs_agree(b: MeshSDF) -> None:
     np.testing.assert_array_equal(MeshSDF(b.V, b.F, robust=True)(p), b(p))
 
 
+def test_fast_sign_is_right_beside_overlapping_faces(b: MeshSDF) -> None:
+    """Two CAD faces on each side of the hull overlap by microns here; their normals once flipped points 0.2 mm in."""
+    rng = np.random.default_rng(0)
+    p = np.concatenate([rng.normal((-0.9, y, 11.4), 0.25, (20000, 3)) for y in (-14.65, 14.65)])
+    np.testing.assert_array_equal(np.sign(MeshSDF(b.V, b.F, robust=True)(p)), np.sign(b(p)))
+
+
 def test_offset_after_a_shrunk_field_is_in_mm() -> None:
     """Ripple divides its values by a safety factor; inflating by 1 must still add 1 mm."""
     s = box(20).ripple(1.0, 8.0)

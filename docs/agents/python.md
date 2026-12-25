@@ -18,7 +18,7 @@
 
 ## Inside or outside
 
-- `robust=False` takes the sign from surface normals: 4 times faster, valid only if the mesh never crosses itself. It is used for the original boat and its affine copies.
+- `robust=False` takes the sign from surface normals: about twice as fast, valid only if the mesh never crosses itself. It is used for the original boat and its affine copies. The boat's CAD faces overlap by microns in two spots on the hull sides, so building such a mesh finds every triangle in an overlap (the point just in front of it is not outside) and those beside it, and points nearest to them use the winding number (`overlaps()` in `core/mesh.h`). That costs a quarter of a second when `benchy()` loads, nothing per query.
 - `robust=True` (default) uses the winding number. Re-meshed and deformed surfaces need it.
 
 ## Style

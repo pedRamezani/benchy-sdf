@@ -19,7 +19,7 @@ void mesh_query(const void* mp, const double* p, int64_t n, double* dist, double
       V3 q{p[3 * i], p[3 * i + 1], p[3 * i + 2]}, cp{}, nn{};
       double d = std::sqrt(m.query(q, near, cp, nn, 1));
       V3 g = q - cp; // Closer to the previous point than the surface was: no crossing in between, same sign.
-      double sg = !m.winding ? (dot(g, nn) < 0 ? -1 : 1)
+      double sg = m.trusted(near) ? (dot(g, nn) < 0 ? -1 : 1)
                 : len(q - prev) < pd * (1 - 1e-9) && i > s ? ps : m.winding_number(q) > 0.5 ? -1 : 1;
       ps = sg;
       dist[i] = sg * d; prev = q; pd = d;

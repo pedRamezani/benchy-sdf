@@ -2,8 +2,12 @@
 // Sign from angle-weighted pseudonormals (Baerentzen & Aanaes 2005), right for a closed mesh that does not cross
 // itself, or from the winding number summed over the BVH with far groups of triangles as dipoles (Barill et al.
 // 2018), right even when it does.
+// A mesh read by normals can still cross itself a little: the boat's CAD faces, tessellated to 5 microns, overlap
+// where two of them meet nearly tangent, and a point whose nearest triangle lies in such an overlap got the wrong sign
+// up to 0.2 mm away. So triangles in or beside an overlap are found once, and those points use the winding number.
 #pragma once
 #include "geometry.h"
+#include "parallel.h"
 
 namespace {
 struct Mesh {
@@ -15,6 +19,10 @@ struct Mesh {
   std::vector<Far> far_;                 // 4 per node
   std::vector<std::pair<int, int>> range; // triangles under each child, 4 per node
   bool winding;
+  std::vector<char> doubt;               // BVH order: normals cannot be trusted here, see above; empty if none
+
+  // Whether the nearest triangle's normals can give the sign of a point.
+  bool trusted(int32_t near) const { return !winding && (doubt.empty() || !doubt[near]); }
 
   struct Bin2 { Box box; int l = -1, r = -1, first = 0, count = 0; };
   std::vector<Bin2> bin;
@@ -107,7 +115,7 @@ struct Mesh {
                  unit(en[key(t[0], t[1])]), unit(en[key(t[1], t[2])]), unit(en[key(t[2], t[0])])}};
     }
     far_.resize(range.size());
-    if (winding) for (size_t i = 0; i < range.size(); i++) {
+    for (size_t i = 0; i < range.size(); i++) {
       Far g{}; double area = 0; auto [s, n] = range[i];
       for (int k = s; k < s + n; k++) {
         const Tri& t = tris[k]; V3 a = cross(t.b - t.a, t.c - t.a) * 0.5; double l = len(a);
@@ -118,6 +126,30 @@ struct Mesh {
       g.r2 *= 2 * 2; far_[i] = g;
     }
     range = {}; orig = std::move(idx); tb = {}; cen = {}; bin = {};
+    if (!winding) overlaps(f, nv);
+  }
+
+  // A triangle is part of the surface when the point just in front of it is outside: winding number 0. In front of
+  // one that lies in an overlap it is 1 or more. Triangles sharing a corner with such a one are doubted too, since the
+  // normals of their corners and sides include its normal. Without any, the dipoles for the winding number go.
+  void overlaps(const int32_t* f, int64_t nv) {
+    Box all; for (const Tri& t : tris) { all.add(t.a); all.add(t.b); all.add(t.c); }
+    const double eps = 1e-7 * len(all.hi - all.lo);
+    const int64_t nf = (int64_t)tris.size();
+    std::vector<char> lost(nf);
+    parallel(nf, 1024, [&](int64_t s, int64_t e) {
+      for (int64_t i = s; i < e; i++) {
+        const Tri& t = tris[i]; V3 n = nrm[i].n[0];
+        if (len(n) == 0) continue;  // no area: never the only nearest triangle
+        lost[i] = std::abs(winding_number((t.a + t.b + t.c) * (1.0 / 3) + n * eps)) > 0.5;
+      }
+    });
+    std::vector<char> corner(nv);
+    bool any = false;
+    for (int64_t i = 0; i < nf; i++) if (lost[i]) { any = true; for (int k = 0; k < 3; k++) corner[f[3 * orig[i] + k]] = 1; }
+    if (!any) { far_ = {}; return; }
+    doubt.assign(nf, 0);
+    for (int64_t i = 0; i < nf; i++) for (int k = 0; k < 3; k++) doubt[i] |= corner[f[3 * orig[i] + k]];
   }
 
   double winding_number(V3 q) const {
