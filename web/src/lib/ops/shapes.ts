@@ -110,6 +110,14 @@ export const SHAPES: Record<string, ShapeDef> = {
     (u) => `float n = 3.14159265 / ${u(0)}, t = mod((q.x == 0. ? 0. : atan(w.y, w.x)) + n, 2. * n) - n;
       float x = q.x * cos(t) - ${u(1)}, y = max(abs(q.x * sin(t)) - ${u(1)} * tan(n), 0.);
       return corner(vec2(x > 0. ? length(vec2(x, y)) : x, abs(q.y) - ${u(2)} * .5));`, 'prism', (v) => ({ ...v, sides: Math.round(v.sides) })),
+  antiprism: turned('Antiprism', [num('sides', 'Sides', 3, 12, 1, 6, ''), num('radius', 'To each side', 0.5, 60, 0.05, 12), num('height', 'Height', 0.5, 150, 0.5, 20)], (v) => v.radius / Math.cos(Math.PI / v.sides), (v) => v.height / 2,
+    // Folded into half a side: half of a triangle standing on its side, half of one on its tip, and a slice of the nearer end.
+    (u) => `float n = 3.14159265 / ${u(0)}, r = ${u(1)}, H = ${u(2)}, z = H * .5, c = cos(n), s = sin(n), R = r / c, l = R - r;
+      float t = mod((q.x == 0. ? 0. : atan(w.y, w.x)) + n, 2. * n) - n; vec3 x = vec3(q.x * cos(t), abs(q.x * sin(t)), q.y);
+      float k = max(max(H * (x.x - r) - l * (x.z + z), H * (x.x * c + x.y * s - r) + l * (x.z - z)) / length(vec2(H, l)), abs(x.z) - z);
+      vec3 a = vec3(r, 0., -z), b = vec3(r, R * s, -z), d = vec3(R, 0., z), e = vec3(r * c, r * s, z);
+      return k > 0. ? min(min(toTriangle(x, a, b, d), toTriangle(x, b, e, d)), x.z > 0. ? toTriangle(x, vec3(0., 0., z), d, e) : toTriangle(x, vec3(0., 0., -z), a, b)) : k;`,
+    'antiprism', (v) => ({ ...v, sides: Math.round(v.sides) })),
   pyramid: turned('Pyramid', [num('base', 'Base', 1, 120, 0.5, 40), num('height', 'Height', 1, 120, 0.5, 30)], (v) => v.base / 2, (v) => v.height / 2,
     // Folded so that only half of one side and a corner of the base are left. Inside, the nearer of their planes.
     (u) => `float a = ${u(0)} * .5, z = ${u(1)} * .5; vec2 r = abs(w.xy); vec3 x = vec3(max(r.x, r.y), min(r.x, r.y), w.z);
