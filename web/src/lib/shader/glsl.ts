@@ -5,7 +5,7 @@ import { NODES } from '../path';
 /** Numbers per operation or source, kept in two vec4. */
 export const SLOTS = 8;
 /** Between these distances, in steps of the grid, measured distances take over from calculated ones. */
-const NEAR = '.7', FAR = '1.7';
+const NEAR = '.2', FAR = '.7';
 
 /** SMOOTH is only worth its cost where an operation can put the surface outside the bricks. */
 export const HEAD = (smooth: boolean) => `#version 300 es

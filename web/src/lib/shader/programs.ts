@@ -141,5 +141,17 @@ void main() {
       vec4 s = spotOf(n); float d = distance(s.xyz, p); if (d < least) { least = d; best = s; }
     }
     frag = vec4(best.xyz, sign(own.w) * abs(best.w));
-  } else frag = vec4(least * sign(own.w), abs(best.w), 0, 1);
+    return;
+  }
+  // wide() reads this grid as a cubic B-spline, which rounds every bend by about a tenth of a step unless the samples are
+  // weights for a spline through them (spline() in data.ts). Per axis that is the inverse of (1, 4, 1) / 6, here its
+  // first terms 1 - D / 6 + D² / 36, with D the second difference: five taps per axis.
+  const vec3 TAP = vec3(54, -10, 1) / 36.;
+  float sum = 0.;
+  for (int i = 0; i < 125; i++) {
+    ivec3 o = ivec3(i % 5, i / 5 % 5, i / 25) - 2, n = clamp(c + o, ivec3(0), count - 1);
+    vec4 s = spotOf(n);
+    sum += TAP[abs(o.x)] * TAP[abs(o.y)] * TAP[abs(o.z)] * distance(s.xyz, at.xyz + vec3(n) * at.w) * sign(s.w);
+  }
+  frag = vec4(sum, abs(best.w), 0, 1);
 }`;
