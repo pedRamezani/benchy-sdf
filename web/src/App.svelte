@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Divider from './components/Divider.svelte';
   import ExportButton from './components/ExportButton.svelte';
+  import FileName from './components/FileName.svelte';
   import Icon from './components/Icon.svelte';
   import Keys from './components/Keys.svelte';
   import Program from './components/Program.svelte';
@@ -14,6 +15,7 @@
   import { History } from './lib/history.svelte';
   import { open, type Opened } from './lib/open';
   import { type Box, MAX_OPS, MODEL, type Model, type Op, type Pipe, python, resize, type Source, stem } from './lib/ops';
+  import { check } from './lib/own';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
   import { isSlicer, KEEP_MINUTES, LASTING, link, MAX_BYTES, NOTICE, SLICERS, type Target, targets, upload, uploads } from './lib/slicers';
@@ -27,10 +29,13 @@
   // The person's own model, while one is open. It is not part of the URL, and leaves the device only as the mesh that
   // Open in a slicer uploads.
   let own = $state.raw<Opened>();
+  /** A name typed for the saved file, or empty for the default. */
+  let named = $state('');
   const unit = $derived(own?.data.unit ?? 1);
   const linked = decode(location.hash);
   let model = $state<Model>(linked.model);
   let pipe = $state<Pipe>({ source: linked.source, ops: linked.ops });
+  const name = $derived(named || stem(pipe.source, own?.name));
   const base = $derived<Box>((own ? own.data.variants.original : boat?.variants[model])?.bounds ?? { lo: [-29.18, -15.5, 0], hi: [30.83, 15.5, 48] });
   // The line of code that is open for editing, which is also what has arms in the preview.
   let selected = $state<Op | Source>();
@@ -180,7 +185,7 @@
     else history.redo();
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name, own?.info.wrapped)); copied = 'Copied'; }
+    try { await navigator.clipboard.writeText(python(base, pipe, model, own?.name, own?.info.wrapped, name)); copied = 'Copied'; }
     catch { copied = 'The browser blocked copying'; }
     setTimeout(() => (copied = ''), 2000);
   }
@@ -189,10 +194,11 @@
     if (!renderer || busy) return;
     busy = 0.01; note = ''; sent = undefined;
     const abort = (stop = new AbortController()), { signal } = abort;
-    const to = target, format = to === 'stl' ? 'stl' : '3mf', name = stem(pipe.source, own?.name);
-    // The user's own file goes up as "model", so its name stays on their device. Decided now: the file can be closed
-    // while it meshes (a share link opened in the same tab), and its name must not go up then either.
-    const sentAs = own ? 'model' : name;
+    const to = target, format = to === 'stl' ? 'stl' : '3mf', as = name;
+    // The user's own file goes up as "model", so its name stays on their device, and so does a name typed for the file.
+    // Decided now: the file can be closed while it meshes (a share link opened in the same tab), and its name must not go
+    // up then either.
+    const sentAs = own ? 'model' : stem(pipe.source);
     try {
       const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, format, (t) => (busy = Math.max(0.01, t)), signal);
       if (!stats.triangles) throw new Error('nothing is left of the shape');
@@ -201,7 +207,7 @@
         // A link the person follows, not a jump made for them: meshing can outlast the click that allows a page to open
         // an app, and a browser without the slicer would leave the page for an error. Whatever stops the upload, the
         // 3MF is made already, so it is offered as a download instead of meshing again.
-        const slicer = SLICERS[to].name, done = { href: '', file: blob, name: `${name}.3mf`, slicer };
+        const slicer = SLICERS[to].name, done = { href: '', file: blob, name: `${as}.3mf`, slicer };
         const why = blob.size > MAX_BYTES ? `Over ${qty(MAX_BYTES / 1024 ** 2, 'MB')}, too large to upload` : await (async () => {
           uploading = true;
           try { done.href = link(to, await upload(blob, sentAs, signal)); return ''; }
@@ -215,7 +221,7 @@
           setTimeout(() => { if (sent === done) { sent = { ...done, href: '' }; note = `${summary(stats)}. The link expired: press Open in ${done.slicer} again.`; } }, KEEP_MINUTES * 60_000);
         }
       } else {
-        await save(`${name}.${format}`, blob);
+        await save(`${as}.${format}`, blob);
         note = summary(stats);
       }
     } catch (e) { note = signal.aborted ? 'Export cancelled.' : `Export failed: ${e instanceof Error ? e.message : String(e)}`; }
@@ -228,6 +234,9 @@
 
 {#snippet examples()}
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
+{/snippet}
+{#snippet saveAs()}
+  <FileName {name} fallback={stem(pipe.source, own?.name)} ext={target === 'stl' ? 'stl' : '3mf'} onname={(v) => (named = v)} />
 {/snippet}
 {#snippet details()}
   <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: qty(Number((mm * unit).toPrecision(3)), 'mm') }))} onchange={(mm) => (picked = mm)} />
@@ -242,7 +251,7 @@
       <button type="button" class="btn" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="Redo ({mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})" disabled={!history.ahead.length} onclick={() => history.redo()}><Icon name="redo" /></button>
     </div>
     <div class="export">
-      {#if !phone}{@render details()}{/if}
+      {#if !phone}{@render details()}{@render saveAs()}{/if}
       <ExportButton {target} options={choices} {busy} {uploading} disabled={!renderer} short={phone} onchoose={aim} onsend={() => void send()} oncancel={() => stop?.abort()} />
     </div>
   </header>
@@ -285,8 +294,8 @@
         <button type="button" class="btn" onclick={() => void copy()}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
       <div class="scroll" inert={phone && sheet.stop === 0} onfocusin={focused}>
-        {#if phone}<div class="choices">{@render examples()}{@render details()}<Keys /></div>{/if}
-        <Program {pipe} {base} {unit} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} />
+        {#if phone}<div class="choices">{@render examples()}{@render details()}{@render saveAs()}<Keys /></div>{/if}
+        <Program {pipe} {base} {unit} {name} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} check={renderer && ((source: Source, text: string) => check(renderer!, source, text))} />
       </div>
     </section>
   </main>

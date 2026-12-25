@@ -12,13 +12,17 @@ export interface ChoiceParam<K extends string = string, O extends string = strin
   /** What each option is called on screen, where that is not the option itself. */
   names?: Readonly<Partial<Record<O, string>>>;
 }
-export type Param = NumberParam | ChoiceParam;
+/** Text such as code, edited in a box of its own. `check` says what is wrong with a value, or nothing. */
+export interface TextParam<K extends string = string> {
+  key: K; label: string; value: string; text: true; check: (v: string) => string | undefined;
+}
+export type Param = NumberParam | ChoiceParam | TextParam;
 export type Values = Record<string, number | string>;
 /** A function of the values that, like a method, also accepts values of a narrower type. */
 type Method<V, R> = { check(v: V): R }['check'];
 /** The values a list of controls gives, by key: a number, or one of the options. */
 export type ValuesOf<P extends readonly Param[]> = {
-  [Q in P[number] as Q['key']]: Q extends { options: readonly (infer O)[] } ? O : number;
+  [Q in P[number] as Q['key']]: Q extends { options: readonly (infer O)[] } ? O : Q extends { text: true } ? string : number;
 };
 /** Where a shape starts: the measured model ("model") or one of SHAPES. */
 export interface Source { id: string; values: Values }
@@ -63,7 +67,9 @@ export interface ShapeDef<V extends Values = Values> {
   python(v: V): string;
   uniforms(v: V): number[];
   /** Function body taking `vec3 p`, returning the exact distance (or a safe bound, see `distorts`). Numbers come from `u`; `v` only for choices. */
-  glsl(u: (i: number) => string, v: V): string;
+  glsl(u: (i: number) => string, v: V, prefix: string): string;
+  /** GLSL written above that function, once, with every name it defines starting with `prefix`. */
+  head?(v: V, prefix: string): string;
   box(v: V): Box;
   /** Values that cannot be drawn as they are, put right. */
   fit?(v: V): Values;
@@ -71,4 +77,29 @@ export interface ShapeDef<V extends Values = Values> {
   distorts?: boolean;
   /** For a call too long for one line: it is printed once above `shape = (`, as this name, and the step shows the name. */
   named?(v: V): string;
+  /** Text of a named shape that is edited where its definition is printed. */
+  edit?: Edit<V>;
+}
+
+/** Text the program lets you edit inside a printed definition. Applying it measures the slope if `measured`. */
+export interface Edit<V extends Values = Values> {
+  /** What it is, as in "its code". */
+  what: string;
+  /** The text as printed. */
+  shown(v: V): string;
+  /** The printed definition around that text: before it and after it. */
+  around(line: string, shown: string): [string, string];
+  /** The values the text makes, all but the slope. */
+  set(v: V, text: string): Values;
+  /** What is wrong with the text, or undefined. */
+  check(text: string): string | undefined;
+  /** Whether these values have a slope measured; otherwise it comes with the shape. */
+  measured(v: V): boolean;
+  /** One line, where Enter applies. */
+  line?: boolean;
+  /**
+   * For a field held within this many mm of its surface: the slope is measured where it is not held, by steps along
+   * the axes, as implicit() in Python does. Otherwise it is measured between close pairs anywhere in the box.
+   */
+  reach?(v: V): number;
 }

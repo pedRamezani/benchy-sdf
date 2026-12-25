@@ -320,6 +320,39 @@ def implicit(
     return Implicit(lambda p: np.maximum(estimate(p), _outside(*(np.abs(p - c) - h).T)) / slope, [lo, hi], slope)
 
 
+def glsl(code: str, bounds: ArrayLike, *, slope: float | None = None) -> Implicit:
+    """The solid where a GLSL distance function is negative, inside `bounds` (as for `implicit`).
+
+    `code` defines `float map(vec3 p)`, the distance in mm from the point p, and may hold `#define`s, `const`s and
+    other functions before it: the same text the app takes as a shape of your own. Only part of GLSL is supported
+    (`benchysdf._glsl` lists it); anything else raises a GLSLError that says where.
+
+    The result is divided by `slope` to stay a safe bound, for code whose values grow faster than the distance.
+    By default that is measured between close pairs of random points in `bounds`, and what it has beyond 1 gets a
+    tenth more, as in `implicit`; the app measures the same way on the GPU and prints what it found.
+    """
+    from benchysdf._glsl import Program  # noqa: PLC0415 -- only needed here, and keeps the parser out of the import
+
+    b = np.asarray(bounds, float)
+    lo, hi = (-np.abs(b) * np.ones(3), np.abs(b) * np.ones(3)) if b.ndim == 0 else (b[0], b[1])
+    _positive(size=hi - lo)
+    run, c, h = Program(code), (lo + hi) / 2, (hi - lo) / 2
+
+    def inside(p: np.ndarray) -> np.ndarray:
+        return np.maximum(run(p), _outside(*(np.abs(p - c) - h).T))
+
+    if slope is None:
+        r = np.random.default_rng(0)
+        p = r.uniform(lo, hi, (20000, 3))
+        step = r.normal(size=p.shape)
+        step *= 1e-3 * float(np.max(hi - lo)) / np.linalg.norm(step, axis=1, keepdims=True)
+        # Pairs, not a gradient from three differences: those see different sides of a sharp edge and overshoot.
+        most = float((np.abs(inside(p + step) - inside(p)) / np.linalg.norm(step, axis=1)).max())
+        slope = 1.0 if most < 1 + 1e-6 else 1.1 * most - 0.1
+    slope = max(float(slope), 1.0)
+    return Implicit(lambda p: inside(p) / slope, [lo, hi], slope)
+
+
 def torus(
     radius: float = 5.0, tube: float = 1.0, axis: Axis = "z", center: ArrayLike = (0, 0, 0), *, angle: float = 360.0
 ) -> Primitive:

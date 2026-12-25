@@ -89,7 +89,44 @@ implicit(gyroid, 15, scale=2).intersect(sphere(14)).shell(1).save("gyroid.3mf")
 
 In the app, **Equation** offers the surfaces in `web/src/lib/ops/equations.json`: closed ones (Goursat’s tangle cube, Cassini’s oval, orthocircles, the decocube) and lattices that repeat (gyroid, Schwarz P, diamond, Neovius, I-WP, Lidinoid, Fischer–Koch S, F-RD, split P). Each has a level from -1 to 1. The code names the surface above `shape = (`, for example `gyroid = implicit(...)`, with the clamp and slope that `tests/test_shapes.py` checks for every level. Where the cube cuts the surface, the view hatches the face.
 
+To try an equation of your own, edit the one after `lambda x, y, z:` where the program prints it, and press Enter; the list then says **Your own**. It must read the same in Python and in the shader, so it may use `x`, `y`, `z`, numbers, `+ - * /`, whole powers with `**` (up to 12), parentheses, `pi` and the functions `sin cos tan sinh cosh tanh exp log sqrt abs floor ceil sign`, with or without `np.` in front. Its slope is measured as `implicit` measures it, at random points where the values are not clamped, and printed as `slope=`; the clamp is `implicit`'s default.
+
 In the viewer these are **Add a shape**, **Subtract a shape** and **Keep the overlap**. The second shape can be any of these, or the boat or your STL again. One STL can be open at a time.
+
+### Shapes from GLSL
+
+`glsl` takes a GLSL distance function, the same text the app's **GLSL** shape takes, and runs it on NumPy arrays:
+
+```python
+from benchysdf import glsl
+
+ring = glsl("""\
+const float R = 8.;
+float map(vec3 p) {
+  vec2 q = vec2(length(p.xy) - R, p.z);
+  return length(q) - 2.;
+}
+""", 12)
+ring.shell(0.8).save("ring.3mf")
+```
+
+The code defines `float map(vec3 p)`, the distance from p in mm, negative inside, and may put `#define`s, `const`s and other functions before it. The solid is cut off at `bounds` like `implicit`. Only part of GLSL is supported: float, int, bool, vec2 to vec4, mat2 and mat3 and fixed-length arrays of them; declarations, assignments, `if`, `for`, `return`, `break` and `continue`; and the usual built-in functions (`benchysdf/_glsl.py` lists them). Anything else, such as `while`, `uniform`, textures, `out` parameters or a function calling itself, raises a GLSLError that names the line.
+
+Two rules keep a pasted function from hanging the GPU of someone who opens a link to it. A `for` loop's start, test and step may only use its counter, numbers and `const`s, and the body cannot change the counter. And one evaluation runs at most 4096 loop steps in all; both the app and Python stop there.
+
+Values that grow faster than the distance would let the preview step through the surface and the mesher drop parts. So `glsl` measures the steepest change between close pairs of random points in `bounds` and divides by it, its `slope`, as `implicit` does. The app measures the same way on the GPU when the code is applied or the size changes, shows the result under the code and prints it as `slope=`, so Python uses the same number. A spike narrower than the points' spacing can still slip through.
+
+In the app, choose **GLSL** and edit the code where the program prints it, between the quotes of `custom = glsl("""...""")`. It changes the shape only when applied (Apply, or Ctrl or Cmd with Enter). Code the checks refuse, or that the GPU's compiler does not accept, keeps the last shape and says what is wrong and where.
+
+A top-level `const`, or a `#define` of a number, with a range in a comment after it gets a slider, which writes its number back into the code. A `#define` slides in whole steps unless its number has a point:
+
+```glsl
+const int SIDES = 6;     // 3..12
+const float TWIST = 0.5; // 0..2
+#define TEETH 12         // 6..40
+```
+
+Python reads the comment as a comment, so the same code runs there unchanged.
 
 ## Models
 

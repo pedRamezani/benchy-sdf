@@ -116,6 +116,11 @@ export class Renderer {
     return { id, at };
   }
 
+  /** What the GPU says about a fragment shader that does not compile, or nothing if it does. */
+  complaint(fragment: string): string | undefined {
+    try { this.gl.deleteProgram(compile(this.gl, fragment).id); } catch (e) { return e instanceof Error ? e.message : String(e); }
+  }
+
   /** What to mention when something goes wrong on a device we cannot see. */
   get device(): string {
     const gl = this.gl, info = gl.getExtension('WEBGL_debug_renderer_info');

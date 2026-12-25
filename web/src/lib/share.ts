@@ -1,4 +1,4 @@
-import { create, isNumber, MAX_OPS, MODEL, type Model, MODELS, moved, type Op, OPS, type Param, params, type Pipe, shape, SHAPES, type Source, type Values, type Vec3 } from './ops';
+import { create, isChoice, isNumber, isText, MAX_OPS, MODEL, type Model, MODELS, moved, type Op, OPS, type Param, params, type Pipe, shape, SHAPES, type Source, type Values, type Vec3 } from './ops';
 
 /** A pipe, and which boat `model` means in it. */
 export interface Shape extends Pipe { model: Model }
@@ -8,6 +8,9 @@ const pack = ({ source, ops }: Pipe): unknown[] => [
   ...(source.id === 'model' ? [] : [[source.id, source.values]]),
   ...ops.map((o) => [o.id, o.values, +o.on, ...(o.other ? [pack(o.other)] : [])])
 ];
+
+/** The longest text a link may carry for one value. */
+const MAX_TEXT = 20000;
 
 /** The shape as a URL hash, so it can be bookmarked and sent: the model unless it is the original, then the pipe. */
 export function encode({ model, ...pipe }: Shape): string {
@@ -43,7 +46,7 @@ function unpack(raw: unknown, unit: number, room: { left: number }): Pipe {
     const values = checked(params(item[0], unit), item[1]), joins = OPS[item[0]].joins;
     const op = { ...create(item[0], values, unit, joins && Array.isArray(item[3]) ? unpack(item[3], unit, room) : undefined), on: item[2] !== 0 };
     // Two choices that must differ but do not: fall back to both defaults.
-    for (const p of OPS[op.id].params) if (!isNumber(p) && p.not && op.values[p.key] === op.values[p.not]) Object.assign(op.values, pickDefaults(op.id, [p.key, p.not]));
+    for (const p of OPS[op.id].params) if (isChoice(p) && p.not && op.values[p.key] === op.values[p.not]) Object.assign(op.values, pickDefaults(op.id, [p.key, p.not]));
     ops.push(op);
   }
   return { source, ops };
@@ -54,7 +57,9 @@ function checked(params: readonly Param[], given: unknown): Values {
   for (const p of params) {
     const v: unknown = typeof given === 'object' && given ? (given as Record<string, unknown>)[p.key] : undefined;
     if (isNumber(p) && typeof v === 'number' && Number.isFinite(v)) values[p.key] = Math.min(p.max, Math.max(p.min, v));
-    else if (!isNumber(p) && typeof v === 'string' && p.options.includes(v)) values[p.key] = v;
+    else if (isChoice(p) && typeof v === 'string' && p.options.includes(v)) values[p.key] = v;
+    // Text is code that goes into the shader and the printed Python, so only what the checks let through.
+    else if (isText(p) && typeof v === 'string' && v.length <= MAX_TEXT && !p.check(v)) values[p.key] = v;
   }
   return values;
 }

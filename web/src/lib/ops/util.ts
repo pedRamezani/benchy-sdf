@@ -1,10 +1,12 @@
 /** Small helpers for defining operations: controls, rounding, boxes. */
-import { type Box, type ChoiceParam, type NumberParam, type OpDef, type Param, type ShapeDef, type Values, type ValuesOf, type Vec3 } from './types';
+import { type Box, type ChoiceParam, type NumberParam, type OpDef, type Param, type ShapeDef, type TextParam, type Values, type ValuesOf, type Vec3 } from './types';
 
 export const num = <K extends string>(key: K, label: string, min: number, max: number, step: number, value: number, unit = ' mm'): NumberParam<K> =>
   ({ key, label, min, max, step, value, unit });
 export const pick = <K extends string, O extends string>(key: K, label: string, options: readonly O[], value: O = options[0], names?: Partial<Record<O, string>>): ChoiceParam<K, O> =>
   ({ key, label, options, value, ...(names && { names }) });
+export const text = <K extends string>(key: K, label: string, value: string, check: (v: string) => string | undefined): TextParam<K> =>
+  ({ key, label, value, text: true, check });
 /** An operation whose functions get its values typed by its controls. */
 export const op = <const P extends readonly Param[]>(d: OpDef<ValuesOf<P>> & { params: P }) => d;
 /** A shape whose functions get its values typed by its controls. */
@@ -21,6 +23,8 @@ export function unitFor(b: Box): number {
 export const tidy = (x: number) => Number(x.toPrecision(9));
 export const factor = (p: Param, unit: number) => (!isNumber(p) ? 1 : p.unit === ' mm' ? unit : p.unit === '°/mm' ? 1 / unit : 1);
 export const isNumber = (p: Param): p is NumberParam => 'min' in p;
+export const isChoice = (p: Param): p is ChoiceParam => 'options' in p;
+export const isText = (p: Param): p is TextParam => 'text' in p;
 /** The entry of a table under a name that may not be in it, such as one read from a link. */
 export const entry = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 export const AXES = ['x', 'y', 'z'] as const;

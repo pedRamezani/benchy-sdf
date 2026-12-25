@@ -12,7 +12,7 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
-  import { closing, comma, count, create, GROUPS, head, isNumber, MAX_OPS, MODELS, modelWith, OPS, params, type Plan, shape, SHAPES, source } from '../lib/ops';
+  import { closing, comma, count, create, GROUPS, head, isChoice, isNumber, isText, MAX_OPS, MODELS, modelWith, OPS, params, type Plan, shape, SHAPES, source } from '../lib/ops';
   import { dragHint } from '../lib/handles';
   import { heat, hot } from '../lib/hot.svelte';
   import Code from './Code.svelte';
@@ -65,7 +65,7 @@
   function set(op: Op, key: string, v: number | string) {
     // Choosing what the other choice already holds swaps the two.
     const param = OPS[op.id].params.find((p) => p.key === key)!;
-    if (!isNumber(param) && param.not && op.values[param.not] === v) op.values[param.not] = op.values[key];
+    if (isChoice(param) && param.not && op.values[param.not] === v) op.values[param.not] = op.values[key];
     op.values[key] = v;
   }
   function start(id: string) {
@@ -103,7 +103,8 @@
     {/if}
     {#if desk.open === pipe.source && SHAPES[pipe.source.id]}
       <div class="controls" {...edits}>
-        {#each params(pipe.source.id, desk.unit) as param (param.key)}
+        {#if SHAPES[pipe.source.id].edit}<p class="hint">Its {SHAPES[pipe.source.id].edit?.what} is in the definition of {desk.names.get(plan.slot)} above, where you can edit it.</p>{/if}
+        {#each params(pipe.source.id, desk.unit).filter((p) => !isText(p) && (!isNumber(p) || !p.when || p.when(pipe.source.values))) as param (param.key)}
           <Control {param} remember={desk.remember} value={pipe.source.values[param.key]} id="{uid}-{param.key}" onchange={(v) => (pipe.source.values[param.key] = v)} />
         {/each}
       </div>
