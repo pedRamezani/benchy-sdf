@@ -1,8 +1,11 @@
 <script lang="ts" generics="T extends string | number">
-  import Icon from './Icon.svelte';
+  import Icon, { type IconName } from './Icon.svelte';
 
-  /** `shown` is the text while `value` is none of the options. */
-  let { label, hideLabel = false, value, options, shown = '', onchange }: { label: string; hideLabel?: boolean; value: T | undefined; options: { value: T; label: string }[]; shown?: string; onchange: (v: T) => void } = $props();
+  /**
+   * `shown` is the text while `value` is none of the options. An option's `icon` shows before its label. `bare` shows only
+   * the arrow, for a list that belongs to the button next to it; the label and value are still read out.
+   */
+  let { label, hideLabel = false, bare = false, disabled = false, value, options, shown = '', onchange }: { label: string; hideLabel?: boolean; bare?: boolean; disabled?: boolean; value: T | undefined; options: { value: T; label: string; icon?: IconName }[]; shown?: string; onchange: (v: T) => void } = $props();
 
   const id = $props.id();
   let button = $state<HTMLButtonElement>(), list = $state<HTMLUListElement>();
@@ -53,12 +56,12 @@
 <svelte:window onresize={away} onscrollcapture={away} />
 
 <div class="field">
-  <span id="{id}-label" class:visually-hidden={hideLabel}>{label}</span>
-  <button bind:this={button} type="button" class="select" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls="{id}-list" aria-labelledby="{id}-label {id}-value" aria-activedescendant={open ? `${id}-${active}` : undefined} popovertarget="{id}-list" onkeydown={key} onkeyup={(e) => { if (e.key === ' ') e.preventDefault(); }}>
-    <span class="value">
-      <span id="{id}-value">{options[current]?.label ?? shown}</span>
+  <span id="{id}-label" class:visually-hidden={hideLabel || bare}>{label}</span>
+  <button bind:this={button} type="button" class="select" class:bare {disabled} role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls="{id}-list" aria-labelledby="{id}-label {id}-value" aria-activedescendant={open ? `${id}-${active}` : undefined} popovertarget="{id}-list" onkeydown={key} onkeyup={(e) => { if (e.key === ' ') e.preventDefault(); }}>
+    <span class="value" class:visually-hidden={bare}>
+      <span id="{id}-value" class="label">{#if options[current]?.icon}<Icon name={options[current].icon} />{/if}{options[current]?.label ?? shown}</span>
       <!-- Holds the width of the longest option, so the bar does not shift with each choice. -->
-      {#each options as o (o.value)}<span class="room" aria-hidden="true">{o.label}</span>{/each}
+      {#each options as o (o.value)}<span class="room label" aria-hidden="true">{#if o.icon}<Icon name={o.icon} />{/if}{o.label}</span>{/each}
     </span>
     <Icon name="down" />
   </button>
@@ -67,7 +70,7 @@
       <!-- The keyboard is handled on the button, which keeps the focus. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li id="{id}-{i}" role="option" aria-selected={i === current} class:active={i === active} onclick={() => choose(i)} onpointermove={() => (active = i)}>
-        <span>{o.label}</span>{#if i === current}<Icon name="check" />{/if}
+        <span class="label">{#if o.icon}<Icon name={o.icon} />{/if}{o.label}</span>{#if i === current}<Icon name="check" />{/if}
       </li>
     {/each}
   </ul>
@@ -77,9 +80,12 @@
   .field { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); color: var(--color-muted); }
   .select { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 36px; padding: 0 var(--space-xs) 0 var(--space-sm); border: 1px solid var(--color-muted); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); font-size: var(--text-sm); text-align: left; white-space: nowrap; cursor: pointer; }
   .select:hover, .select[aria-expanded='true'] { border-color: var(--color-ink); }
+  .select:disabled { opacity: 0.55; cursor: not-allowed; }
+  .bare { padding: 0 var(--space-xs); }
   .value { display: grid; }
   .value > span { grid-area: 1 / 1; }
   .room { visibility: hidden; }
+  .label { display: inline-flex; align-items: center; gap: var(--space-xs); }
   ul { position: fixed; inset: auto; margin: 0; padding: var(--space-2xs); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--color-muted); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); list-style: none; }
   li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: 36px; padding: 0 var(--space-xs); border-radius: 2px; white-space: nowrap; cursor: pointer; user-select: none; }
   li.active { background: var(--color-paper-3); color: var(--color-ink); }

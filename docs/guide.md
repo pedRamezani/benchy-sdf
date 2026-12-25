@@ -145,7 +145,7 @@ from benchysdf import load
 load("part.stl").twist(1.5).save("twisted.3mf")
 ```
 
-In the viewer, press **Open STL** or drop a file on the page. It is measured on your device and not uploaded. Both read the file with the same code: small holes are closed, triangles and whole parts that face the wrong way are turned, and an open surface is refused. Numbers count as mm.
+In the viewer, press **Open STL** or drop a file on the page. It is measured on your device and not uploaded; only **Open in** a slicer uploads the mesh made from it. Both read the file with the same code: small holes are closed, triangles and whole parts that face the wrong way are turned, and an open surface is refused. Numbers count as mm.
 
 Parts may overlap, but then distances inside are to the nearest wall, also a hidden one. `.inflate(0).redistance()` fuses them.
 
@@ -174,7 +174,9 @@ Order matters: `.inflate(1).stretch(x=2)` stretches the added skin, `.stretch(x=
 
 ## In the app
 
-Open [benchysdf.fyi](https://benchysdf.fyi/). Build a shape from a list of operations, look inside it, download an STL, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out.
+Open [benchysdf.fyi](https://benchysdf.fyi/). Build a shape from a list of operations, look inside it, download an STL or 3MF, or copy the Python that makes the same shape. Shapes have a dot in the preview: drag it, or one of the x, y and z arms it then shows, and tap it again for rings that turn the shape. Angles snap to 15°, or to 1° with the pointer further out.
+
+The arrow on the button in the top right chooses what it makes: a 3MF (the default, about a quarter of the size of the same STL and with its unit recorded), an STL, or the shape opened in OrcaSlicer, Cura or Creality Print. A slicer cannot read a file from the page, so for those the app uploads the mesh as a 3MF behind a random link that works for 1 hour, and then shows **Open in** with that link, and the same file as a download in case the slicer does not open or the upload is refused. The link is meant only for you, to open in a slicer on the device you pressed the button on. The file is stored in the EU and deleted after about a day. A mesh over 64 MB is not uploaded; download it instead. While it works, the button shows how far it is in a ring; press it to cancel. Nothing else is uploaded. Bambu Studio and PrusaSlicer are not offered: they only open links from their own lists of sites.
 
 While an operation is open, the preview shows what it works with, and the view keeps still until you close it:
 

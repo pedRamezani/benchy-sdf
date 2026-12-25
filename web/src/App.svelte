@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Divider from './components/Divider.svelte';
+  import ExportButton from './components/ExportButton.svelte';
   import FileName from './components/FileName.svelte';
   import Icon from './components/Icon.svelte';
   import Keys from './components/Keys.svelte';
@@ -17,13 +18,16 @@
   import { check } from './lib/own';
   import { Renderer, type Slice } from './lib/renderer';
   import { save } from './lib/save';
+  import { isSlicer, KEEP_MINUTES, LASTING, link, MAX_BYTES, NOTICE, SLICERS, type Target, targets, upload, uploads } from './lib/slicers';
   import { decode, encode, EXAMPLES, type Shape } from './lib/share';
   import { HEAD, Sheet } from './lib/sheet.svelte';
+  import { qty, together } from './lib/text';
 
   let canvas = $state<HTMLCanvasElement>();
   let renderer = $state.raw<Renderer>();
   let boat = $state.raw<FieldData>();
-  // The person's own model, while one is open. It is never uploaded and is not part of the URL.
+  // The person's own model, while one is open. It is not part of the URL, and leaves the device only as the mesh that
+  // Open in a slicer uploads.
   let own = $state.raw<Opened>();
   /** A name typed for the saved file, or empty for the default. */
   let named = $state('');
@@ -42,6 +46,22 @@
   let busy = $state(0);
   let note = $state('');
   let copied = $state('');
+  // What the export button makes, remembered between visits. Slicers need an upload, which only the site can take.
+  const canUpload = uploads(location);
+  const choices = targets(canUpload);
+  let kept: string | null = null;
+  try { kept = localStorage.getItem('benchysdf.target'); } catch { /* storage blocked: start with the 3MF */ }
+  let target = $state<Target>(choices.find((c) => c.value === kept)?.value ?? '3mf');
+  // The last file sent to a slicer: the note links to it, and offers it as a download if the slicer did not open.
+  let sent = $state.raw<{ href: string; file: Blob; name: string; slicer: string }>();
+  let uploading = $state(false);
+  // Stops the export that is running.
+  let stop: AbortController | undefined;
+  function aim(t: Target) {
+    target = t; sent = undefined;
+    try { localStorage.setItem('benchysdf.target', t); } catch { /* not remembered */ }
+    note = '';
+  }
 
   let stage = 'loading the distance field';
   function fail(e: unknown) {
@@ -139,9 +159,9 @@
       if (!own) parked = { model, ...($state.snapshot(pipe)) };
       renderer.load(got.data);
       own = got; pipe = bare(); history.clear(); slice = { ...slice, at: 0 };
-      const { info, seconds } = got, size = info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))).join(' × ');
-      const fixed = info.wrapped ? `closed with a ${info.wrapped} mm skin` : [info.holes && `${info.holes} ${info.holes > 1 ? 'holes' : 'hole'} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
-      note = `${size} mm, ${info.triangles.toLocaleString('en')} triangles${fixed && `, ${fixed}`}, read in ${seconds.toFixed(1)} s`;
+      const { info, seconds } = got, size = together(info.hi.map((x, i) => Number((x - info.lo[i]).toPrecision(3))), ' × ');
+      const fixed = info.wrapped ? `closed with a ${qty(info.wrapped, 'mm')} skin` : [info.holes && `${qty(info.holes, info.holes > 1 ? 'holes' : 'hole')} closed`, info.flipped && 'flipped triangles turned'].filter(Boolean).join(', ');
+      note = `${qty(size, 'mm')}, ${qty(info.triangles.toLocaleString('en'), 'triangles')}${fixed && `, ${fixed}`}, read in ${qty(seconds.toFixed(1), 's')}`;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       note = `${file.name} could not be opened: ${why}.`;
@@ -170,16 +190,43 @@
     setTimeout(() => (copied = ''), 2000);
   }
 
-  async function download() {
+  async function send() {
     if (!renderer || busy) return;
-    busy = 0.01; note = '';
+    busy = 0.01; note = ''; sent = undefined;
+    const abort = (stop = new AbortController()), { signal } = abort;
+    const to = target, format = to === 'stl' ? 'stl' : '3mf', as = name;
+    // The user's own file goes up as "model", so its name stays on their device, and so does a name typed for the file.
+    // Decided now: the file can be closed while it meshes (a share link opened in the same tab), and its name must not go
+    // up then either.
+    const sentAs = own ? 'model' : stem(pipe.source);
     try {
-      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, (t) => (busy = Math.max(0.01, t)));
+      const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, format, (t) => (busy = Math.max(0.01, t)), signal);
       if (!stats.triangles) throw new Error('nothing is left of the shape');
-      await save(`${name}.stl`, new Blob([file], { type: 'model/stl' }));
-      note = summary(stats);
-    } catch (e) { note = `Export failed: ${e instanceof Error ? e.message : String(e)}`; }
-    busy = 0;
+      const blob = new Blob([file], { type: `model/${format}` });
+      if (isSlicer(to)) {
+        // A link the person follows, not a jump made for them: meshing can outlast the click that allows a page to open
+        // an app, and a browser without the slicer would leave the page for an error. Whatever stops the upload, the
+        // 3MF is made already, so it is offered as a download instead of meshing again.
+        const slicer = SLICERS[to].name, done = { href: '', file: blob, name: `${as}.3mf`, slicer };
+        const why = blob.size > MAX_BYTES ? `Over ${qty(MAX_BYTES / 1024 ** 2, 'MB')}, too large to upload` : await (async () => {
+          uploading = true;
+          try { done.href = link(to, await upload(blob, sentAs, signal)); return ''; }
+          catch (e) { if (signal.aborted) throw e; return `Upload failed (${e instanceof Error ? e.message : String(e)})`; }
+        })();
+        sent = done;
+        if (why) note = `${summary(stats)}. ${why}: download it instead.`;
+        else {
+          note = `${summary(stats)}. Uploaded; the link works for ${LASTING}.`;
+          // The link stops working on the site, so it goes from the page too; the download stays.
+          setTimeout(() => { if (sent === done) { sent = { ...done, href: '' }; note = `${summary(stats)}. The link expired: press Open in ${done.slicer} again.`; } }, KEEP_MINUTES * 60_000);
+        }
+      } else {
+        await save(`${as}.${format}`, blob);
+        note = summary(stats);
+      }
+    } catch (e) { note = signal.aborted ? 'Export cancelled.' : `Export failed: ${e instanceof Error ? e.message : String(e)}`; }
+    busy = 0; uploading = false;
+    if (stop === abort) stop = undefined;
   }
 </script>
 
@@ -189,10 +236,10 @@
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
 {/snippet}
 {#snippet saveAs()}
-  <FileName {name} fallback={stem(pipe.source, own?.name)} onname={(v) => (named = v)} />
+  <FileName {name} fallback={stem(pipe.source, own?.name)} ext={target === 'stl' ? 'stl' : '3mf'} onname={(v) => (named = v)} />
 {/snippet}
 {#snippet details()}
-  <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (picked = mm)} />
+  <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: qty(Number((mm * unit).toPrecision(3)), 'mm') }))} onchange={(mm) => (picked = mm)} />
 {/snippet}
 
 <div class="shell" class:phone style:--tall="{height}px" style:--shown="min({sheet.shown.current}px, 100dvh)" style:--full="{sheet.stops[2]}px" style:--head="{HEAD}px" style:--covered="{covered}px" style:--panel="{panel}px">
@@ -205,9 +252,7 @@
     </div>
     <div class="export">
       {#if !phone}{@render details()}{@render saveAs()}{/if}
-      <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={download}>
-        {#if !busy}<Icon name="download" />{/if}{busy ? `Meshing ${Math.round(busy * 100)}%` : 'Download STL'}
-      </button>
+      <ExportButton {target} options={choices} {busy} {uploading} disabled={!renderer} short={phone} onchoose={aim} onsend={() => void send()} oncancel={() => stop?.abort()} />
     </div>
   </header>
 
@@ -220,7 +265,15 @@
         <p class="state" role="status">Unpacking the distance field</p>
       {/if}
       <div class="note">
+        <!-- Its own line, so no other note covers it: pressing the button uploads while a slicer is the target. -->
+        {#if isSlicer(target)}<p class="notice">{NOTICE}</p>{/if}
         <p role="status">{opening === undefined ? note : opening ? `Measuring the distance field, ${Math.round(opening * 100)}%` : wrapping ? 'Closing it with a skin, which takes a few seconds' : 'Reading the file'}</p>
+        {#if sent && opening === undefined && !busy}
+          <div class="sent">
+            {#if sent.href}<a class="btn btn--primary" href={sent.href}><Icon name="external" />Open in {sent.slicer}</a>{/if}
+            <button type="button" class="btn" onclick={() => sent && void save(sent.name, sent.file)}><Icon name="download" />Download 3MF instead</button>
+          </div>
+        {/if}
         {#if unclosed && opening === undefined}
           <!-- Walls get thicker, so it is offered, never done unasked. -->
           <button type="button" class="btn" onclick={() => unclosed && void openFile(unclosed, true)}>Close it with a thin skin</button>
@@ -261,15 +314,20 @@
   .state { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--space-xl); color: var(--color-muted); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
   .note { position: absolute; left: var(--space-md); right: var(--space-md); top: var(--space-md); display: grid; justify-items: start; gap: var(--space-xs); font-size: var(--text-sm); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--color-accent); pointer-events: none; }
   .note .btn { pointer-events: auto; }
+  .notice { color: var(--color-muted); }
+  .sent { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+  .sent a { text-decoration: none; }
   .panel { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--color-rule); background: var(--color-paper-2); color: var(--color-ink); }
   .head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-rule); }
   .scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   .choices { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); padding: var(--space-sm) var(--space-md) 0; }
 
   .phone header { position: absolute; inset: 0 0 auto; z-index: var(--z-raised); border: 0; background: none; pointer-events: none; }
-  .phone header .btn { pointer-events: auto; }
+  /* Global: the export button, its arrow and its list are drawn by ExportButton and Select. The list is a popover,
+     above everything, but would still inherit `none` from the header. */
+  .phone header :global(.btn), .phone header :global(.select), .phone header :global([popover]) { pointer-events: auto; }
   .phone header .btn:not(.btn--primary) { background: var(--color-paper-2); }
-  .phone h1 { margin: 0 auto 0 0; }
+  .phone h1 { min-width: 0; margin: 0 auto 0 0; overflow: hidden; text-overflow: ellipsis; }
   .phone .export { margin: 0; }
   .phone main { position: absolute; inset: 0; display: block; }
   .phone .stage { height: var(--tall); }

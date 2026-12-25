@@ -2,10 +2,11 @@
   import { fileName } from '../lib/ops';
 
   /**
-   * The name the result is saved as, beside the button that saves it. The Python prints the same name.
+   * The name the result is saved as, beside the button that saves it, ending in what that button makes. Uploads to a
+   * slicer keep the default name, so a typed one stays on the device. The Python prints the same name.
    * `fallback` is the name of the definition, used while nothing is typed; typing it again goes back to following it.
    */
-  let { name, fallback, onname }: { name: string; fallback: string; /** A new name, or empty for the fallback. */ onname: (v: string) => void } = $props();
+  let { name, fallback, ext, onname }: { name: string; fallback: string; /** What the export button makes, such as 3mf. */ ext: string; /** A new name, or empty for the fallback. */ onname: (v: string) => void } = $props();
 
   const id = $props.id();
   let typed = $state<string>();
@@ -16,11 +17,11 @@
   <label for="{id}-name">File</label>
   <label class="box" for="{id}-name">
     <!-- The hidden copy of the text gives the field its width, so ".stl" follows the name closely. -->
-    <span class="fit" data-text={shown || fallback}><input id="{id}-name" name="file-name" size="1" aria-label="File name, saved as STL" type="text" value={shown} placeholder={fallback} spellcheck="false" autocomplete="off" autocapitalize="off"
+    <span class="fit" data-text={shown || fallback}><input id="{id}-name" name="file-name" size="1" aria-label="File name, saved as {ext.toUpperCase()}" type="text" value={shown} placeholder={fallback} spellcheck="false" autocomplete="off" autocapitalize="off"
       oninput={(e) => (typed = e.currentTarget.value)}
       onchange={(e) => { const v = fileName(e.currentTarget.value); typed = undefined; onname(v === fallback ? '' : v); e.currentTarget.value = name; }}
       onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { typed = undefined; e.currentTarget.value = name; e.currentTarget.blur(); } }} /></span>
-    <span class="ext" aria-hidden="true">.stl</span>
+    <span class="ext" aria-hidden="true">.{ext}</span>
   </label>
 </div>
 

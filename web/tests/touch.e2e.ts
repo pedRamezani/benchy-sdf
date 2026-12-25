@@ -29,6 +29,14 @@ test.describe('on a phone', () => {
     await pull(900);
     await expect.poll(top).toBeGreaterThan(820);
   });
+
+  test('the export button and its arrow take a tap over the preview', async ({ page }) => {
+    await page.getByRole('combobox', { name: 'Export' }).tap();
+    await page.getByRole('option', { name: 'STL file' }).tap();
+    const wait = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download STL' }).tap();
+    expect((await wait).suggestedFilename()).toBe('benchy.stl');
+  });
 });
 
 test.describe('with a finger', () => {
