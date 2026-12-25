@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Divider from './components/Divider.svelte';
+  import FileName from './components/FileName.svelte';
   import Icon from './components/Icon.svelte';
   import Keys from './components/Keys.svelte';
   import Program from './components/Program.svelte';
@@ -187,6 +188,9 @@
 {#snippet examples()}
   <Select label="Example" value={loaded} shown="Custom" options={[{ value: '', label: 'None' }, ...Object.keys(EXAMPLES).map((name) => ({ value: name, label: name }))]} onchange={example} />
 {/snippet}
+{#snippet saveAs()}
+  <FileName {name} fallback={stem(pipe.source, own?.name)} onname={(v) => (named = v)} />
+{/snippet}
 {#snippet details()}
   <Select label="Detail" value={detail} options={[0.3, 0.2, 0.1].map((mm) => ({ value: mm, label: `${Number((mm * unit).toPrecision(3))} mm` }))} onchange={(mm) => (picked = mm)} />
 {/snippet}
@@ -200,7 +204,7 @@
       <button type="button" class="btn" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="Redo ({mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'})" disabled={!history.ahead.length} onclick={() => history.redo()}><Icon name="redo" /></button>
     </div>
     <div class="export">
-      {#if !phone}{@render details()}{/if}
+      {#if !phone}{@render details()}{@render saveAs()}{/if}
       <button type="button" class="btn btn--primary" aria-busy={busy > 0} disabled={!renderer} onclick={download}>
         {#if !busy}<Icon name="download" />{/if}{busy ? `Meshing ${Math.round(busy * 100)}%` : 'Download STL'}
       </button>
@@ -237,8 +241,8 @@
         <button type="button" class="btn" onclick={() => void copy()}><Icon name={copied === 'Copied' ? 'check' : 'copy'} />{copied || 'Copy Python'}</button>
       </div>
       <div class="scroll" inert={phone && sheet.stop === 0} onfocusin={focused}>
-        {#if phone}<div class="choices">{@render examples()}{@render details()}<Keys /></div>{/if}
-        <Program {pipe} {base} {unit} {name} onname={(v) => (named = v)} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} check={renderer && ((source: Source, text: string) => check(renderer!, source, text))} />
+        {#if phone}<div class="choices">{@render examples()}{@render details()}{@render saveAs()}<Keys /></div>{/if}
+        <Program {pipe} {base} {unit} {name} file={own?.name} wrap={own?.info.wrapped} opening={opening !== undefined || busy > 0 || !renderer} bind:model bind:open={selected} {remember} onopen={openFile} onclose={closeFile} check={renderer && ((source: Source, text: string) => check(renderer!, source, text))} />
       </div>
     </section>
   </main>

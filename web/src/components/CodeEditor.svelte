@@ -111,7 +111,7 @@
   <div class="editor" class:quiet>
     <pre bind:this={view} aria-hidden="true">{#each lines as line, i (i)}<span class:wrong={i + 1 === wrong}>{#each line as lit, j (j)}<span class={lit.kind}>{lit.text}</span>{/each}{i < lines.length - 1 ? '\n' : ' '}</span>{/each}</pre>
     {#if quiet}<button type="button" class="open" aria-label="Edit the {edit.what} of {def.name}" onclick={open}></button>
-    {:else}<textarea bind:this={area} onblur={() => (editing = false)} id="{uid}-code" name="{uid}-code" aria-label="The {edit.what} of {def.name}" spellcheck="false" autocapitalize="off" autocomplete="off" bind:value={draft} onkeydown={keys} aria-describedby="{uid}-note {uid}-keys" aria-invalid={error !== undefined}></textarea>{/if}
+    {:else}<textarea rows="1" bind:this={area} onblur={() => (editing = false)} id="{uid}-code" name="{uid}-code" aria-label="The {edit.what} of {def.name}" spellcheck="false" autocapitalize="off" autocomplete="off" bind:value={draft} onkeydown={keys} aria-describedby="{uid}-note {uid}-keys" aria-invalid={error !== undefined}></textarea>{/if}
   </div>
   <Code text={around[1]} />
   <p id="{uid}-keys" class="visually-hidden">{edit.line ? 'Enter applies it.' : 'Control or Command and Enter applies it. Tab indents; press Escape, then Tab, to move on.'}</p>
@@ -131,7 +131,8 @@
 
 <style>
   .def { display: grid; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-md); color: var(--color-muted); --code-value: currentColor; }
-  /* The coloured code and the textarea lie on top of each other and grow together, so the program scrolls, not the box. */
+  /* The coloured code and the textarea lie on top of each other and grow together, so the program scrolls, not the box.
+     One row, as a textarea is two by default and would make a one-line equation taller when opened. */
   .editor { display: grid; margin-block: var(--space-2xs); }
   pre, textarea { grid-area: 1 / 1; margin: 0; padding: var(--space-xs) var(--space-sm); border: 1px solid transparent; border-radius: var(--radius-card); font: var(--text-sm)/1.5 var(--font-code); tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
   pre { background: var(--color-paper); color: var(--color-ink); }
