@@ -1,6 +1,6 @@
 /** The STL mesher: closed and manifold meshes, sharp corners, sparse grids and merging. */
 import { expect, test } from 'vitest';
-import { blocks, contour, corners, crossings, dense, FINE, merge, type Mesh, sparse, stl, trouble, withoutFins } from '../src/lib/mesher';
+import { blocks, contour, corners, crossings, dense, FINE, merge, type Mesh, sparse, stl, trouble, withoutFins, withoutSlivers } from '../src/lib/mesher';
 
 function sample(f: (x: number, y: number, z: number) => number, n: number, voxel: number) {
   const values = new Float32Array(n ** 3), start = (-n * voxel) / 2 + 0.013;
@@ -61,6 +61,25 @@ test('merging keeps the surface closed and within the tolerance, with far fewer 
   expect(trouble(triangles)).toEqual([]);
   expect(triangles.length).toBeLessThan(m.triangles.length / 3);
   expect(stl({ positions: m.positions, triangles }).stats.volume).toBeCloseTo(stl(m).stats.volume, 0);
+});
+
+test('a triangle on three corners in a line is turned away, with the surface closed and the volume the same', () => {
+  // A tetrahedron whose side A B D is split at M, the middle of A B, and closed by the sliver A B M.
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, 0]), [A, B, C, D, M] = [0, 1, 2, 3, 4];
+  const before = new Uint32Array([A, C, B, A, M, D, M, B, D, A, D, C, B, C, D, A, B, M]);
+  const volume = (t: Uint32Array) => {
+    let v = 0;
+    for (let i = 0; i < t.length; i += 3) {
+      const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map((k) => [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]]);
+      v += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    }
+    return v;
+  };
+  const after = withoutSlivers(positions, before);
+  expect(trouble(before)).toEqual([]);
+  expect(trouble(after)).toEqual([]);
+  expect(volume(after)).toBeCloseTo(volume(before), 12);
+  for (let i = 0; i < after.length; i += 3) expect(new Set([after[i], after[i + 1], after[i + 2]]).has(M) && new Set([after[i], after[i + 1], after[i + 2]]).has(A) && new Set([after[i], after[i + 1], after[i + 2]]).has(B)).toBe(false);
 });
 
 test('fins of two triangles on the same corners are dropped', () => {

@@ -5,5 +5,5 @@
  */
 export { contour } from './contour';
 export { blocks, corners, crossings, dense, FINE, type Grid, type Lattice, type Mesh, sparse } from './grid';
-export { merge, trouble, withoutFins } from './merge';
+export { merge, trouble, withoutFins, withoutSlivers } from './merge';
 export { type Stats, stl } from './stl';
