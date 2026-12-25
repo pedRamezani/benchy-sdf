@@ -254,10 +254,10 @@ test('the entry check reads a zip that arrives a few bytes at a time, and lets o
     const refused = await through(project, size);
     expect(refused.why).toMatch(/entry the page does not write/);
     expect(refused.out).toBeLessThan(project.length);
-    // Cut short before its end record: the last chunk never comes out.
-    const short = await through(file.subarray(0, file.length - 1), size);
+    // Cut short before its end record: all but the last chunk, which may be shorter than the others, comes out.
+    const n = file.length - 1, short = await through(file.subarray(0, n), size);
     expect(short.why).toBe('cut short');
-    expect(short.out).toBeLessThanOrEqual(file.length - 1 - Math.min(size, file.length - 1));
+    expect(short.out).toBe(n - ((n - 1) % size + 1));
   }
 });
 
