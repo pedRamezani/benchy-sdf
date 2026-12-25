@@ -11,6 +11,9 @@
   const id = $props.id();
   let typed = $state<string>();
   const shown = $derived(typed ?? name);
+  // Each letter goes to the Python as it is typed, made safe; the box keeps the letters as typed until it is left.
+  let before = '';
+  const send = (text: string) => { const v = fileName(text); onname(v === fallback ? '' : v); };
 </script>
 
 <div class="field">
@@ -18,9 +21,10 @@
   <label class="box" for="{id}-name">
     <!-- The hidden copy of the text gives the field its width, so ".stl" follows the name closely. -->
     <span class="fit" data-text={shown || fallback}><input id="{id}-name" name="file-name" size="1" aria-label="File name, saved as {ext.toUpperCase()}" type="text" value={shown} placeholder={fallback} spellcheck="false" autocomplete="off" autocapitalize="off"
-      oninput={(e) => (typed = e.currentTarget.value)}
-      onchange={(e) => { const v = fileName(e.currentTarget.value); typed = undefined; onname(v === fallback ? '' : v); e.currentTarget.value = name; }}
-      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { typed = undefined; e.currentTarget.value = name; e.currentTarget.blur(); } }} /></span>
+      onfocus={() => (before = name)}
+      oninput={(e) => { typed = e.currentTarget.value; send(typed); }}
+      onchange={(e) => { typed = undefined; e.currentTarget.value = name; }}
+      onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { send(before); typed = undefined; e.currentTarget.value = name; e.currentTarget.blur(); } }} /></span>
     <span class="ext" aria-hidden="true">.{ext}</span>
   </label>
 </div>
