@@ -7,7 +7,7 @@
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/f/*"] },
   // Files kept for a slicer to fetch, in the EU jurisdiction: create any new bucket with --jurisdiction eu.
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "benchy-sdf-files", "jurisdiction": "eu" }],
-  // 10 uploads a minute from one address. namespace_id is any number unique to this account.
+  // 4 uploads a minute per client: an IPv4 address or an IPv6 /48 (client() in worker/index.ts). namespace_id is any number unique to this account.
   "ratelimits": [{ "name": "UPLOADS", "namespace_id": "1001", "simple": { "limit": 4, "period": 60 } }],
   // Previews inherit no bindings: without these the worker throws (error 1101). They get their own bucket and
   // counter, so trying a branch never writes to the site's files.

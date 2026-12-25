@@ -190,6 +190,9 @@
     busy = 0.01; note = ''; sent = undefined;
     const abort = (stop = new AbortController()), { signal } = abort;
     const to = target, format = to === 'stl' ? 'stl' : '3mf', name = stem(pipe.source, own?.name);
+    // The user's own file goes up as "model", so its name stays on their device. Decided now: the file can be closed
+    // while it meshes (a share link opened in the same tab), and its name must not go up then either.
+    const sentAs = own ? 'model' : name;
     try {
       const { file, stats } = await meshed(renderer, model, $state.snapshot(pipe), detail * unit, format, (t) => (busy = Math.max(0.01, t)), signal);
       if (!stats.triangles) throw new Error('nothing is left of the shape');
@@ -201,8 +204,7 @@
         const slicer = SLICERS[to].name, done = { href: '', file: blob, name: `${name}.3mf`, slicer };
         const why = blob.size > MAX_BYTES ? `Over ${qty(MAX_BYTES / 1024 ** 2, 'MB')}, too large to upload` : await (async () => {
           uploading = true;
-          // The user's own file goes up as "model", so its name stays on their device.
-          try { done.href = link(to, await upload(blob, own ? 'model' : name, signal)); return ''; }
+          try { done.href = link(to, await upload(blob, sentAs, signal)); return ''; }
           catch (e) { if (signal.aborted) throw e; return `Upload failed (${e instanceof Error ? e.message : String(e)})`; }
         })();
         sent = done;

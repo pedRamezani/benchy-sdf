@@ -1,5 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { measure, stl, threemf, zip } from '../src/lib/mesher';
 import { link, minutes, NOTICE, targets, uploads } from '../src/lib/slicers';
 import { NB } from '../src/lib/text';
@@ -232,7 +232,19 @@ test('the page says what an upload keeps, and for how long', () => {
   expect(NOTICE).toBe(`Uploads only the 3MF: the link works for 1${NB}hour, the file is deleted after about a day.`);
 });
 
+test('a storage failure is told apart from a wrong length, and logged', async () => {
+  const { env, calls } = site(), file = await made();
+  const failing: Env = { ...env, FILES: { ...env.FILES, put: async (_key, body) => { calls.put++; await body.cancel(); throw new Error('R2 is down'); } } };
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const got = await worker.fetch(new Request('https://benchysdf.fyi/api/files', upload(file)), failing);
+  expect(got.status).toBe(503);
+  expect(await got.json()).toEqual({ error: 'storage unavailable' });
+  expect(logged).toHaveBeenCalledOnce();
+  logged.mockRestore();
+});
+
 test('file names are kept safe', () => {
+  expect(filename('-'.repeat(100_000))).toBe('benchy.3mf'); // cut before the trimming, which is slow on long runs
   expect(filename(null)).toBe('benchy.3mf');
   expect(filename('../../etc"/x')).toBe('etc-x.3mf');
   expect(filename('part-sdf.3mf')).toBe('part-sdf.3mf');

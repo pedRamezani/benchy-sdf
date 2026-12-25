@@ -23,7 +23,7 @@
  *
  * Errors are JSON `{ "error": "..." }`, a few words the page shows in its own sentence, with the status: 400 body
  * shorter or longer than it said, or no client address; 403 not from this site; 404 unknown or expired link; 405 wrong
- * method; 411 no length; 413 too big; 415 not a 3MF from the page; 429 too many uploads.
+ * method; 411 no length; 413 too big; 415 not a 3MF from the page; 429 too many uploads; 503 R2 did not store it.
  */
 
 import { KEEP_MINUTES, MAX_BYTES } from '../src/lib/slicers';
@@ -88,7 +88,7 @@ export default {
  * @param request - The POST from the page, with the 3MF as its body and its length in `Content-Length`.
  * @param url - Its URL: `?name=` names the file, and its origin starts the link, so a preview links to itself.
  * @param env - The bindings.
- * @returns 201 with `{ url }`, the link a slicer can fetch; or 400, 403, 411, 413, 415 or 429 with `{ error }`.
+ * @returns 201 with `{ url }`, the link a slicer can fetch; or 400, 403, 411, 413, 415, 429 or 503 with `{ error }`.
  */
 async function put(request: Request, url: URL, env: Env): Promise<Response> {
   if (!sameSite(request, url)) return answer({ error: 'not from this site' }, 403);
@@ -104,11 +104,15 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
   if (!request.body) return answer({ error: 'not a 3MF' }, 415);
   const { head, whole } = await peek(request.body, HEAD);
   if (!madeHere(head)) { await whole.cancel(); return answer({ error: 'not a 3MF' }, 415); }
-  const name = filename(url.searchParams.get('name')), key = random(), check = onlyOurs();
+  const name = filename(url.searchParams.get('name')), key = random(), check = onlyOurs(), size = sized(length);
   try {
-    await env.FILES.put(key, whole.pipeThrough(check.stream).pipeThrough(sized(length)), { httpMetadata: { contentType: 'model/3mf', contentDisposition: `attachment; filename="${name}"` } });
-  } catch {
-    return check.refused() ? answer({ error: 'not a 3MF from the page' }, 415) : answer({ error: 'wrong length' }, 400);
+    await env.FILES.put(key, whole.pipeThrough(check.stream).pipeThrough(size.stream), { httpMetadata: { contentType: 'model/3mf', contentDisposition: `attachment; filename="${name}"` } });
+  } catch (e) {
+    if (check.refused()) return answer({ error: 'not a 3MF from the page' }, 415);
+    if (size.wrong()) return answer({ error: 'wrong length' }, 400);
+    // Anything else is R2 failing, or the upload breaking off; either way it is worth a line in the logs.
+    console.error('upload not stored:', e);
+    return answer({ error: 'storage unavailable' }, 503);
   }
   return answer({ url: `${url.origin}/f/${key}/${name}` }, 201);
 }
@@ -210,21 +214,23 @@ function madeHere(head: Uint8Array): boolean {
 }
 
 /**
- * A pass-through that fails unless exactly `length` bytes go through it. R2 takes a stream only when its length is
- * known, which Workers' `FixedLengthStream` gives it; Node, where the tests run, has none, so there the same check is
- * made by hand.
+ * A pass-through that fails unless exactly `length` bytes go through it. It counts them itself, so a mismatch can be
+ * told apart from R2 failing, then hands them to Workers' `FixedLengthStream`, without which R2 does not take a
+ * stream (Node, where the tests run, has none and needs none).
  *
  * @param length - The length the upload declared.
- * @returns The stream to pipe the body through.
+ * @returns The stream to pipe the body through, and `wrong()`, which says whether it failed for a wrong length.
  */
-function sized(length: number): TransformStream<Uint8Array, Uint8Array> {
-  const Fixed = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
-  if (Fixed) return new Fixed(length);
-  let seen = 0;
-  return new TransformStream({
-    transform: (chunk, c) => { seen += chunk.length; if (seen > length) throw new Error('longer than declared'); c.enqueue(chunk); },
-    flush: () => { if (seen !== length) throw new Error('shorter than declared'); }
+function sized(length: number): { stream: ReadableWritablePair<Uint8Array, Uint8Array>; wrong: () => boolean } {
+  let seen = 0, wrong = false;
+  const fail = (why: string): never => { wrong = true; throw new Error(why); };
+  const count = new TransformStream<Uint8Array, Uint8Array>({
+    transform: (chunk, c) => { seen += chunk.length; if (seen > length) fail('longer than declared'); c.enqueue(chunk); },
+    flush: () => { if (seen !== length) fail('shorter than declared'); }
   });
+  const Fixed = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
+  const readable = Fixed ? count.readable.pipeThrough(new Fixed(length)) : count.readable;
+  return { stream: { writable: count.writable, readable }, wrong: () => wrong };
 }
 
 /**
@@ -234,7 +240,8 @@ function sized(length: number): TransformStream<Uint8Array, Uint8Array> {
  * @returns Letters, digits, `-` and `_` from it, at most 64, ending in `.3mf`; "benchy.3mf" when nothing is left.
  */
 export function filename(asked: string | null): string {
-  const stem = (asked ?? '').replace(/\.3mf$/i, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  // Cut first: the trimming below is slow on a long run of dashes.
+  const stem = (asked ?? '').slice(0, 200).replace(/\.3mf$/i, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
   return `${stem || 'benchy'}.3mf`;
 }
 
